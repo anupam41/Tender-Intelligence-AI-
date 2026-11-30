@@ -37,7 +37,26 @@ public final class PdfTenderReader {
      all.append(segment).append('\n');
     }
     result.text=all.toString().trim();
-    if(result.text.length()<30)throw new IOException("No extractable text. This PDF may be scanned; OCR is not available yet.");
+    if(result.text.length()<30) {
+     try {
+      com.google.mlkit.vision.text.TextRecognizer recognizer = com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+      com.tom_roush.pdfbox.rendering.PDFRenderer renderer = new com.tom_roush.pdfbox.rendering.PDFRenderer(doc);
+      StringBuilder ocrText = new StringBuilder();
+      for (int page = 0; page < Math.min(doc.getNumberOfPages(), 5); page++) {
+       android.graphics.Bitmap bitmap = renderer.renderImageWithDPI(page, 150);
+       com.google.mlkit.vision.common.InputImage image = com.google.mlkit.vision.common.InputImage.fromBitmap(bitmap, 0);
+       com.google.android.gms.tasks.Task<com.google.mlkit.vision.text.Text> task = recognizer.process(image);
+       com.google.android.gms.tasks.Tasks.await(task, 10, java.util.concurrent.TimeUnit.SECONDS);
+       if (task.isSuccessful() && task.getResult() != null) {
+        ocrText.append(task.getResult().getText()).append("\n");
+       }
+      }
+      result.text = ocrText.toString().trim();
+     } catch (Exception ocrEx) {
+      throw new IOException("No extractable text and OCR fallback failed: " + ocrEx.getMessage(), ocrEx);
+     }
+    }
+    if(result.text.length()<30)throw new IOException("No extractable text even after OCR. Scanned document may be unclear.");
     JSONObject details=TenderDetails.enrich(new JSONObject().put("title","Imported PDF").put("snippet",result.text));
     result.bidId=details.optString("bidId");result.deadline=details.optString("deadline");result.deadlineStatus=details.optString("deadlineStatus");
     String lower=result.text.toLowerCase(Locale.ROOT);
