@@ -5,6 +5,10 @@ import android.net.Uri;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.pdmodel.PDDocument;
 import com.tom_roush.pdfbox.text.PDFTextStripper;
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotation;
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationLink;
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDAction;
+import com.tom_roush.pdfbox.pdmodel.interactive.action.PDActionURI;
 import org.json.JSONObject;
 import java.io.*;
 import java.util.*;
@@ -14,6 +18,7 @@ public final class PdfTenderReader {
  public static final class Result {
   public String text, bidId, deadline, deadlineStatus, keywords;
   public int pages;
+  public final ArrayList<String> attachmentUrls = new ArrayList<>();
  }
  public static Result read(Context context, Uri uri) throws Exception {
   PDFBoxResourceLoader.init(context.getApplicationContext());
@@ -28,6 +33,7 @@ public final class PdfTenderReader {
     if(doc.isEncrypted())throw new IOException("Encrypted PDFs are not supported");
     Result result=new Result();result.pages=doc.getNumberOfPages();
     if(result.pages>100)throw new IOException("PDF exceeds 100 pages");
+    
     PDFTextStripper stripper=new PDFTextStripper();
     StringBuilder all=new StringBuilder();
     for(int page=1;page<=result.pages;page++){
@@ -35,7 +41,33 @@ public final class PdfTenderReader {
      String segment=stripper.getText(doc);
      if(all.length()+segment.length()>150000){all.append(segment,0,Math.max(0,150000-all.length()));break;}
      all.append(segment).append('\n');
+
+     // Extract link annotations from page
+     try {
+      com.tom_roush.pdfbox.pdmodel.PDPage pdPage = doc.getPage(page - 1);
+      for(PDAnnotation annot : pdPage.getAnnotations()){
+       if(annot instanceof PDAnnotationLink){
+        PDAction action = ((PDAnnotationLink)annot).getAction();
+        if(action instanceof PDActionURI){
+         String link = ((PDActionURI)action).getURI();
+         if(link != null && !result.attachmentUrls.contains(link)){
+          result.attachmentUrls.add(link);
+         }
+        }
+       }
+      }
+     }catch(Exception ignored){}
     }
+    
+    // Also extract URLs from text via regex
+    Matcher urlMatcher = Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE).matcher(all.toString());
+    while(urlMatcher.find()){
+     String u = urlMatcher.group();
+     if((u.contains(".pdf") || u.contains("download") || u.contains("document")) && !result.attachmentUrls.contains(u)){
+      result.attachmentUrls.add(u);
+     }
+    }
+
     result.text=all.toString().trim();
     if(result.text.length()<30) {
      try {
@@ -57,6 +89,7 @@ public final class PdfTenderReader {
      }
     }
     if(result.text.length()<30)throw new IOException("No extractable text even after OCR. Scanned document may be unclear.");
+    
     JSONObject details=TenderDetails.enrich(new JSONObject().put("title","Imported PDF").put("snippet",result.text));
     result.bidId=details.optString("bidId");result.deadline=details.optString("deadline");result.deadlineStatus=details.optString("deadlineStatus");
     String lower=result.text.toLowerCase(Locale.ROOT);
