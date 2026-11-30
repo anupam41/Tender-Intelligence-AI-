@@ -135,7 +135,7 @@ public class GemBrowserActivity extends Activity {
   scanProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);scanProgress.setMax(batchTerms.length);scanProgress.setProgress(0);scanProgress.setIndeterminate(false);scanProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(dynamicPrimary()));scanProgress.setVisibility(View.GONE);LinearLayout.LayoutParams progressLp=new LinearLayout.LayoutParams(-1,dp(5));progressLp.setMargins(dp(24),0,dp(24),0);page.addView(scanProgress,progressLp);
   scanProgressLabel=new TextView(this);scanProgressLabel.setTextColor(dynamicMuted());scanProgressLabel.setPadding(dp(24),dp(10),dp(24),dp(5));scanProgressLabel.setTextSize(13);scanProgressLabel.setText("Ready to scan • Results will appear below");page.addView(scanProgressLabel);
   collectedCount=new TextView(this);collectedCount.setTextColor(dynamicPrimary());collectedCount.setPadding(dp(24),dp(4),dp(24),dp(4));collectedCount.setTextSize(13);page.addView(collectedCount);
-  restoreAiReviews();restoreShortlist();if(bundle==null){migratePreviousReports();shortlisted.clear();persistShortlist();clearPreviousSearchSession();}getPreferences(0).edit().remove("openrouter_key_iv").remove("openrouter_key_cipher").remove("gemini_iv").remove("gemini_encrypted").remove("groq_iv").remove("groq_encrypted").remove("remember_openrouter_key").remove("remember_provider_keys").apply();updateCollectedCount();
+  restoreAiReviews();restoreShortlist();if(bundle==null)migratePreviousReports();restoreCollected();getPreferences(0).edit().remove("openrouter_key_iv").remove("openrouter_key_cipher").remove("gemini_iv").remove("gemini_encrypted").remove("groq_iv").remove("groq_encrypted").remove("remember_openrouter_key").remove("remember_provider_keys").apply();updateCollectedCount();
   Button next=button("Next");findRow.addView(next);next.setOnClickListener(v->{
    state.setText("Looking for GeM next results page…");
    String js="(function(){"+
@@ -511,12 +511,6 @@ public class GemBrowserActivity extends Activity {
   if(changed)getPreferences(0).edit().putString("shortlist_history_v1",records.toString()).apply();
   saveHistoryReports();
  }
- private boolean isPreviouslyShortlisted(String id){
-  if(shortlisted.containsKey(id))return true;
-  JSONArray records=historyRecords();
-  for(int i=0;i<records.length();i++){JSONObject rec=records.optJSONObject(i);JSONObject bid=rec==null?null:rec.optJSONObject("bid");if(bid!=null&&id.equals(bid.optString("bidId")))return true;}
-  return false;
- }
  private JSONArray historyRecords(){
   try{return new JSONArray(getPreferences(0).getString("shortlist_history_v1","[]"));}
   catch(Exception e){return new JSONArray();}
@@ -587,7 +581,7 @@ public class GemBrowserActivity extends Activity {
  }
  private void shortlistTender(JSONObject bid){
   String id=bid.optString("bidId");
-  if(id.isEmpty()||isPreviouslyShortlisted(id))return;
+  if(id.isEmpty()||shortlisted.containsKey(id))return;
   shortlisted.put(id,bid);
   persistShortlist();saveHistoryRecord(bid);
   renderDashboard();updateCollectedCount();scheduleAutoReview();
@@ -648,6 +642,29 @@ public class GemBrowserActivity extends Activity {
   if(!shortlisted.isEmpty()){
    Button saved=button("Open saved report");saved.setBackground(flatShape(dynamicSurface(),12));reports.addView(saved,spacedAction(0));saved.setOnClickListener(v->openSavedShortlistWord());
    Button all=button("Export all to Word");all.setBackground(flatShape(dynamicSurface(),12));reports.addView(all,spacedAction(8));all.setOnClickListener(v->exportAllShortlistedWord());
+  }
+  LinkedHashMap<String,JSONObject> archived = new LinkedHashMap<>();
+  JSONArray historyEntries = historyRecords();
+  for (int i = 0; i < historyEntries.length(); i++) {
+   JSONObject entry = historyEntries.optJSONObject(i);
+   JSONObject bid = entry == null ? null : entry.optJSONObject("bid");
+   if (bid != null && !bid.optString("bidId").isEmpty() && !shortlisted.containsKey(bid.optString("bidId")))
+    archived.put(bid.optString("bidId"), bid);
+  }
+  if (!archived.isEmpty()) {
+   Button recover = button("Restore a tender from history");
+   reports.addView(recover, spacedAction(8));
+   recover.setOnClickListener(v -> {
+    ArrayList<JSONObject> bids = new ArrayList<>(archived.values());
+    String[] labels = new String[bids.size()];
+    for (int i=0; i<labels.length; i++) labels[i]=bids.get(i).optString("title")+" • "+bids.get(i).optString("bidId");
+    showStyledDialog(new android.app.AlertDialog.Builder(this).setTitle("Restore to active shortlist")
+      .setItems(labels,(choice,index)->{
+       JSONObject bid=bids.get(index);
+       shortlisted.put(bid.optString("bidId"),bid);
+       persistShortlist();dialog.dismiss();updateCollectedCount();renderDashboard();showShortlist();
+      }).setNegativeButton("Cancel",null));
+   });
   }
   Button history=button("Report history");history.setTextColor(dynamicText());history.setBackground(flatShape(dynamicSurface(),12));LinearLayout.LayoutParams historyLp=spacedAction(8);reports.addView(history,historyLp);history.setOnClickListener(v->showWordHistory());
   TextView section=dashText("Saved tenders",17,uiText());section.setTypeface(null,Typeface.BOLD);section.setPadding(dp(4),dp(18),0,dp(8));list.addView(section);
@@ -731,7 +748,7 @@ public class GemBrowserActivity extends Activity {
   }
   content.addView(dashText("Assessment is provisional. Confirm specifications, buyer requirements, eligibility and deadlines on GeM.",12,uiMuted()));
   Button document=button("Open GeM document");document.setBackground(flatShape(dynamicSurface(),12));content.addView(document,spacedAction(12));document.setOnClickListener(v->openBidPdf(bid));
-  if(!isPreviouslyShortlisted(id)){
+  if(!shortlisted.containsKey(id)){
    Button save=button("Shortlist tender");save.setTextColor(uiAccent());save.setBackground(flatShape(dynamicSurface(),12));content.addView(save,spacedAction(10));
    save.setOnClickListener(v->{shortlistTender(bid);save.setEnabled(false);save.setText("Saved to Tender management");});
   }else content.addView(dashText("Already saved in Tender management / history",13,uiAccent()));
@@ -749,7 +766,7 @@ public class GemBrowserActivity extends Activity {
   ArrayList<JSONObject> open=new ArrayList<>();int expired=0,missing=0,analyzed=0;
   Date now=new Date();
   for(JSONObject j:collected.values()){
-   if(isPreviouslyShortlisted(j.optString("bidId"))||!relevantTitle(j.optString("title")))continue;
+   if(shortlisted.containsKey(j.optString("bidId"))||!relevantTitle(j.optString("title")))continue;
    Date due=parsedDeadline(j.optString("deadlineText"));
    if(due==null){missing++;continue;}
    if(!due.after(now)){expired++;continue;}
