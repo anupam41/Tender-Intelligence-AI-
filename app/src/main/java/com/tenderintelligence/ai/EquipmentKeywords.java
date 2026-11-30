@@ -1,32 +1,82 @@
 package com.tenderintelligence.ai;
-import java.util.*;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** Equipment families from the fabrication team's GeM search sheet. */
 public final class EquipmentKeywords {
- public static final String[][] GROUPS={
- {"Heat Exchanger","heat exchanger","heatExchanger"},
- {"Condenser","condenser","vent condenser","AC condenser","surface condenser","gland steam condenser"},
- {"Cooler","cooler","air fin fan cooler","MOT cooler","turbine oil cooler","turbine air cooler","inter stage cooler","inter cooler","after cooler","SWAS cooler","BFP lub oil cooler","working oil cooler","oil cooler","stator water cooler","generator air cooler","stator air cooler","seal oil cooler","gas cooler","guide bearing thrust bearing oil cooler","furnace oil cooler","gland steam cooler","sampling cooler","Voith cooler","vacuum pump water cooler","water cooler","ID FD PA FA fan air oil cooler"},
- {"Chiller","chiller"},{"Radiator","radiator"},{"Dryer","dryer"},
- {"Heater","heater","LP heater","HP heater","air pre heater"},
- {"Economizer","economizer"},{"Ejector","ejector"},{"Evaporator","evaporator"},
- {"U Tube Bundle","U tube bundle","tube bundle"},{"Cooling Coil","cooling coil"},
- {"Tank","tank"},{"Vessels","vessel","vessels"}
+ private EquipmentKeywords() {}
+
+ private static final String[][] FAMILIES = {
+  {"Heat exchanger", "HeatExchanger"},
+  {"Condenser", "Vent condenser", "Ventcondenser", "AC condensers", "Surface condenser", "Gland steam condenser"},
+  {"Cooler", "Air-fin-fan cooler", "MOT cooler", "Turbine oil cooler", "Turbine air cooler",
+   "Inter stage cooler", "Inter cooler", "After cooler", "SWAS cooler", "BFP lub oil cooler",
+   "Working oil cooler", "Oil cooler", "Stator water cooler", "Generator AirCooler", "Stator air cooler",
+   "Seal oil cooler", "Generator air cooler", "Gas cooler", "Guide bearing & thrust bearing oil cooler",
+   "Guide bearing oil cooler", "Thrust bearing oil cooler", "Furnace oil cooler", "Gland steam cooler",
+   "Sampling cooler", "Voith cooler", "Vacuum pump water cooler", "Water cooler",
+   "ID-FD-PA-FAFan Air&Oil cooler", "Fan air and oil cooler"},
+  {"Chiller"}, {"Radiator"}, {"Dryer"}, {"Heater", "LP heater", "HP heater", "Air-pre heater"},
+  {"Economizer"}, {"Ejector"}, {"Evaporator"}, {"U tube bundle", "Tube bundle"}, {"Cooling coil"},
+  {"Tank"}, {"Vessels", "Vessel"}
  };
- public static final String[] BATCHES={
- "\"heat exchanger\" OR \"HeatExchanger\"",
- "\"vent condenser\" OR \"AC condenser\" OR \"surface condenser\" OR \"gland steam condenser\"",
- "\"air fin fan cooler\" OR \"MOT cooler\" OR \"turbine oil cooler\" OR \"turbine air cooler\"",
- "\"inter stage cooler\" OR \"inter cooler\" OR \"after cooler\" OR \"SWAS cooler\"",
- "\"BFP lub oil cooler\" OR \"working oil cooler\" OR \"oil cooler\"",
- "\"stator water cooler\" OR \"generator air cooler\" OR \"stator air cooler\" OR \"seal oil cooler\"",
- "\"gas cooler\" OR \"guide bearing\" OR \"thrust bearing oil cooler\" OR \"furnace oil cooler\"",
- "\"gland steam cooler\" OR \"sampling cooler\" OR \"Voith cooler\" OR \"vacuum pump water cooler\"",
- "\"water cooler\" OR \"ID FD PA FA fan\"",
- "\"chiller\" OR \"radiator\" OR \"dryer\"",
- "\"LP heater\" OR \"HP heater\" OR \"air pre heater\"",
- "\"economizer\" OR \"ejector\" OR \"evaporator\"",
- "\"U tube bundle\" OR \"cooling coil\"",
- "\"tank\" OR \"vessel\""
- };
- public static String list(){StringBuilder b=new StringBuilder();for(String[] group:GROUPS){b.append(group[0]).append(": ");for(int i=1;i<group.length;i++){if(i>1)b.append(", ");b.append(group[i]);}b.append("\n\n");}return b.toString();}
- public static boolean matches(String text){String t=text.toLowerCase(Locale.ROOT).replace("-"," ").replaceAll("\\s+"," ");for(String[] group:GROUPS)for(int i=1;i<group.length;i++)if(t.contains(group[i].toLowerCase(Locale.ROOT).replace("-"," ")))return true;return false;}
+ private static final String[] ORIGINAL_QUERIES = {"Heat exchanger","Tube bundle","Retubing","Condenser",
+   "Oil cooler","Sample cooler","SWAS cooler","Pressure vessel","Economizer","Air preheater","LP heater","HP heater"};
+ private static final String[] OTHER_MATCHES = {"hydrojet","shell and tube","tubesheet","tube sheet","reboiler",
+   "fin tube","finned tube","intercooler","aftercooler","vaporizer","expansion bellow","FRP cooling tower",
+   "air receiver","industrial blender","industrial reactor","heat recovery","steam coil","retubing","economiser"};
+ private static final Pattern HOUSEHOLD = Pattern.compile("\\b(?:(?:room|water|space|fan|electric|hand|laboratory) heaters?|(?:drinking|domestic) water coolers?|hair drye?rs?|foot massagers?|gas stoves?|hot plates?|heat (?:shrink|guns?))\\b");
+ private static final Map<String,Pattern> TERMS = new LinkedHashMap<>();
+
+ static {
+  for (String query : queries()) addTerm(query);
+  for (String alias : OTHER_MATCHES) addTerm(alias);
+ }
+
+ public static String[] queries() {
+  LinkedHashSet<String> queries = new LinkedHashSet<>(Arrays.asList(ORIGINAL_QUERIES));
+  for (String[] family : FAMILIES) queries.addAll(Arrays.asList(family));
+  return queries.toArray(new String[0]);
+ }
+
+ private static void addTerm(String label) {
+  String words = normalize(label);
+  if (words.endsWith("s")) words = words.substring(0,words.length()-1);
+  String expression = "\\b"+Pattern.quote(words)+"s?\\b";
+  TERMS.putIfAbsent(words, Pattern.compile(expression));
+ }
+
+ private static String normalize(String text) {
+  return text.toLowerCase(Locale.ROOT).replace("&"," and ").replaceAll("[^a-z0-9]+"," ").trim()
+      .replace("heat exchanger","heatexchanger").replace("vent condenser","ventcondenser")
+      .replace("aircooler","air cooler").replace("fafan","fa fan").replace("air pre heater","air preheater")
+      .replaceAll("\\blub(?:e|ricating)? oil\\b","lub oil").replace("re tubing","retubing");
+ }
+
+ public static List<String> matchedTerms(String text) {
+  String words=HOUSEHOLD.matcher(normalize(text)).replaceAll(" ");
+  List<String> found=new ArrayList<>();
+  for (Map.Entry<String,Pattern> term : TERMS.entrySet())
+   if (term.getValue().matcher(words).find()) found.add(term.getKey());
+  return found;
+ }
+
+ public static boolean matches(String text) {
+  String words=HOUSEHOLD.matcher(normalize(text)).replaceAll(" ");
+  for (Pattern term : TERMS.values()) if (term.matcher(words).find()) return true;
+  return false;
+ }
+
+ public static String list() {
+  List<String> groups=new ArrayList<>();
+  for (String[] family : FAMILIES) groups.add(String.join(", ",family));
+  return String.join("\n\n",groups);
+ }
 }

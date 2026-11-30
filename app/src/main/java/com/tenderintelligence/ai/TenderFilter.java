@@ -5,7 +5,7 @@ import java.util.*;
 import java.util.regex.*;
 
 public final class TenderFilter {
- private static final String[] REJECT={"drinking water cooler","water purifier","split ac","window ac","led lamp","tube clamp","plastic tube","research paper","annual report","product catalogue","product catalog","technical brochure","journal article","piston kit","civil construction"};
+ private static final String[] REJECT={"water purifier","split ac","window ac","led lamp","tube clamp","plastic tube","research paper","annual report","product catalogue","product catalog","technical brochure","journal article","piston kit","civil construction"};
  private static final String[] STRONG={"heat exchanger","shell and tube","tube bundle","retubing","pressure vessel","air receiver","surface condenser","gland steam condenser","sample cooler","swas cooler","turbine oil cooler","seal oil cooler","stator water cooler","generator air cooler","cooling coil","steam coil","economizer","reboiler"};
  private static final Pattern BID=Pattern.compile("GEM/\\d{4}/[A-Z]/\\d+",Pattern.CASE_INSENSITIVE);
  public static String normalizedKey(JSONObject j){

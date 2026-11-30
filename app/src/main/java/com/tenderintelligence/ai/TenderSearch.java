@@ -12,7 +12,6 @@ public final class TenderSearch {
  public static final String GEM_URL="https://bidplus.gem.gov.in/all-bids";
  private static final String DATA_URL="https://bidplus.gem.gov.in/all-bids-data";
  private static final int MAX_PAGES_PER_QUERY=3;
- private static final String[] QUERIES={"heat exchanger","condenser","cooler","chiller","radiator","dryer","heater","economizer","ejector","evaporator","tube bundle","cooling coil","tank","vessel"};
  private static final Pattern CSRF=Pattern.compile("csrf_bd_gem_nk.*?['\\\"]([a-fA-F0-9]{32})['\\\"]",Pattern.DOTALL);
  public static boolean allowed(String url){try{URI u=new URI(url);if(!"https".equalsIgnoreCase(u.getScheme())||u.getUserInfo()!=null)return false;String h=u.getHost();return "bidplus.gem.gov.in".equalsIgnoreCase(h);}catch(Exception e){return false;}}
  private static String first(JSONObject obj,String field){Object v=obj.opt(field);if(v instanceof JSONArray)return ((JSONArray)v).optString(0,"");return v==null?"":String.valueOf(v);}
@@ -62,7 +61,7 @@ public final class TenderSearch {
   Stats stats=new Stats();LinkedHashMap<String,JSONObject> found=new LinkedHashMap<>();
   progress.update("Opening GeM public bid listings and starting a session…");
   String token=startSession();
-  for(String query:QUERIES){
+  for(String query:EquipmentKeywords.queries()){
    progress.update("Searching GeM for: "+query+" • "+found.size()+" matching bids collected");
    for(int p=1;p<=MAX_PAGES_PER_QUERY;p++){
     progress.update("GeM: "+query+" • page "+p+"/"+MAX_PAGES_PER_QUERY+" • "+found.size()+" candidates");

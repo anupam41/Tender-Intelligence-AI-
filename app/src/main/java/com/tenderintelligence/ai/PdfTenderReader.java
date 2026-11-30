@@ -40,10 +40,7 @@ public final class PdfTenderReader {
     if(result.text.length()<30)throw new IOException("No extractable text. This PDF may be scanned; OCR is not available yet.");
     JSONObject details=TenderDetails.enrich(new JSONObject().put("title","Imported PDF").put("snippet",result.text));
     result.bidId=details.optString("bidId");result.deadline=details.optString("deadline");result.deadlineStatus=details.optString("deadlineStatus");
-    String lower=result.text.toLowerCase(Locale.ROOT);
-    String[] terms={"sample cooler","swas cooler","heat exchanger","shell and tube","condenser","oil cooler","tube bundle","retubing","pressure vessel","air receiver","economizer","evaporator","reboiler","tube sheet","cooling coil","steam coil","gland steam","generator air cooler","stator water cooler","hp heater","lp heater"};
-    ArrayList<String> matched=new ArrayList<>();for(String term:terms)if(lower.contains(term))matched.add(term);
-    result.keywords=String.join(", ",matched);return result;
+    result.keywords=String.join(", ",EquipmentKeywords.matchedTerms(result.text));return result;
    }
   }finally{file.delete();}
  }
