@@ -23,6 +23,8 @@ public final class GemScanService extends Service {
  private volatile String stopReason;
  static volatile boolean inProcess;
  private boolean active;
+ // The device test supplies a real WebView backed by a local GeM listing fixture.
+ static java.util.function.Function<Context,WebView> webViewFactory=WebView::new;
  private WebView web;
  private String scannerScript;
 
@@ -121,7 +123,7 @@ public final class GemScanService extends Service {
   ui.post(()->{
    if(destroyed){ready.cancel(false);return;}
    try{
-    web=new WebView(this);
+    web=webViewFactory.apply(this);
     web.getSettings().setJavaScriptEnabled(true);web.getSettings().setDomStorageEnabled(true);
     int w=getResources().getDisplayMetrics().widthPixels,h=getResources().getDisplayMetrics().heightPixels;
     web.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));

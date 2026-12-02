@@ -1,0 +1,114 @@
+package com.tenderintelligence.ai;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.os.SystemClock;
+import android.webkit.WebView;
+import androidx.lifecycle.Lifecycle;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
+import androidx.test.ext.junit.runners.AndroidJUnit4;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import java.io.File;
+import java.io.InputStream;
+import java.util.Collections;
+import java.util.Scanner;
+import java.util.function.BooleanSupplier;
+import java.util.zip.ZipFile;
+import static org.junit.Assert.*;
+
+@RunWith(AndroidJUnit4.class)
+public class ScanLifecycleTest {
+ private final Context app=ApplicationProvider.getApplicationContext();
+ private final ScanStore store=ScanStore.get(app);
+ private static final String ID="GEM/2026/B/1717";
+
+ @Test public void pageAndPositionCommitTogetherIncludingOnReplay() throws Exception {
+  String session="page-regression";
+  store.start(session,"Heater");
+  JSONObject bid=new JSONObject().put("bidId",ID).put("title","GeM bid").put("deadlineText","20-12-2027 3:00 PM");
+  store.commitPage(session,new JSONArray().put(bid),"Heater",1,0,"Page one");
+  ScanStore.Snapshot first=store.snapshot("",0);
+  assertEquals(1,first.state.page);
+  assertEquals(1,first.changes.size());
+  bid.put("deadlineText","20-12-2027");
+  store.commitPage(session,new JSONArray().put(bid),"Heater",1,0,"Replay");
+  assertTrue(store.snapshot(session,first.revision).changes.isEmpty());
+  bid.put("title","HP heater").put("deadlineText","21-12-2027").put("documentLinks",new JSONArray().put("https://bidplus.gem.gov.in/showbidDocument/700"));
+  store.commitPage(session,new JSONArray().put(bid),"Tank",0,0,"Next term");
+  ScanStore.Snapshot changed=store.snapshot(session,first.revision);
+  assertEquals("Tank",changed.state.term);
+  assertEquals("HP heater",changed.changes.get(0).getString("title"));
+  assertNull(BidFields.closing(changed.changes.get(0).getString("deadlineText")));
+  assertEquals(java.time.Instant.parse("2027-12-20T09:30:00Z"),BidFields.closing("20-12-2027 3:00 PM").toInstant());
+  try {
+   store.commitPage(session,new JSONArray().put(new JSONObject().put("bidId","rollback")).put(new JSONObject()),"",0,0,"");
+   fail("Invalid page should roll back");
+  } catch(org.json.JSONException expected) {
+   assertEquals("Tank",store.state().term);
+   assertTrue(store.snapshot(session,changed.revision).changes.isEmpty());
+  }
+ }
+
+ @Test public void reportContainsActualDocumentStageAndEvidence() throws Exception {
+  String link="https://bidplus.gem.gov.in/showbidDocument/700";
+  JSONObject bid=new JSONObject().put("bidId",ID).put("title","Cooler & coil").put("trackingStage","Quoted")
+    .put("documentLinks",new JSONArray().put(link));
+  JSONObject review=new JSONObject().put("source","User-imported PDF").put("report","Tube bundle");
+  File report=File.createTempFile("shortlist-", ".docx",app.getCacheDir());
+  try {
+   TenderWordExport.writeAll(report,Collections.singletonList(bid),Collections.singletonMap(ID,review));
+   try(ZipFile zip=new ZipFile(report); InputStream in=zip.getInputStream(zip.getEntry("word/document.xml"));
+       Scanner scanner=new Scanner(in,"UTF-8")){
+    String xml=scanner.useDelimiter("\\A").next();
+    for(String expected:new String[]{link,"Quoted","User-imported PDF","Tube bundle","Cooler &amp; coil"})assertTrue(expected,xml.contains(expected));
+   }
+  } finally {report.delete();}
+ }
+
+ private static final String PAGE="<meta name='viewport' content='width=device-width'><input id='searchBid' style='width:120px'>"
+   +"<button onclick='page=0;advance()'>Search</button><div id='card'></div>"
+   +"<button aria-label='Next page' onclick='advance()'>Next</button>"
+   +"<script>let page=0;function advance(){page++;document.getElementById('card').innerText="
+   +"'GEM/2026/B/'+(8000+page)+'\\nItem: fixture pump\\nEnd Date: 20-12-2027 3:00 PM';}</script>";
+
+ @Test public void sameSessionAdvancesInBackgroundAndStopSurvivesRelaunch() throws Exception {
+  store.start("lifecycle",EquipmentKeywords.queries()[0]);
+  SharedPreferences prefs=app.getSharedPreferences("GemBrowserActivity",0);
+  String saved=new JSONArray().put(new JSONObject().put("bidId",ID).put("title","HP heater").put("trackingStage","Quoted")).toString();
+  assertTrue(prefs.edit().putString("shortlisted_tenders",saved).commit());
+  GemScanService.webViewFactory=context->new WebView(context){
+   @Override public void loadUrl(String url){loadDataWithBaseURL(url,PAGE,"text/html","UTF-8",null);}
+  };
+  Intent service=new Intent(app,GemScanService.class);
+  try(ActivityScenario<GemBrowserActivity> screen=ActivityScenario.launch(GemBrowserActivity.class)){
+   screen.onActivity(activity->activity.startForegroundService(new Intent(service).setAction(GemScanService.START)));
+   await("first page",()->store.state().page>=1);
+   screen.moveToState(Lifecycle.State.CREATED);
+   int before=store.state().page;
+   await("background page",()->store.state().page>before);
+   screen.moveToState(Lifecycle.State.RESUMED);
+   screen.recreate();
+   assertEquals("lifecycle",store.state().session);
+   screen.onActivity(activity->activity.startService(new Intent(service).setAction(GemScanService.STOP)));
+   await("persisted stop",()->"stopped".equals(store.state().status)&&!GemScanService.inProcess);
+  } finally {
+   app.stopService(service);
+   GemScanService.webViewFactory=WebView::new;
+  }
+  try(ActivityScenario<GemBrowserActivity> reopened=ActivityScenario.launch(GemBrowserActivity.class)){
+   assertEquals("stopped",store.state().status);
+   assertEquals(saved,prefs.getString("shortlisted_tenders",""));
+  }
+ }
+
+ private static void await(String event,BooleanSupplier condition){
+  long end=SystemClock.elapsedRealtime()+30000;
+  while(!condition.getAsBoolean() && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
+  assertTrue(event,condition.getAsBoolean());
+ }
+}
