@@ -295,10 +295,17 @@ public class GemBrowserActivity extends Activity {
   if(t.matches(".*(heat exchanger|condenser|industrial cooler|oil cooler|sample cooler|sampling cooler|swas cooler|pressure vessel|reboiler|economi[sz]er|evaporator|air preheater|air pre heater|lp heater|hp heater|fin tube|finned tube|stator water cooler|generator air cooler|seal oil cooler|intercooler|inter cooler|aftercooler|after cooler|air fin fan|vaporizer|expansion bellow|frp cooling tower|air receiver|storage tank|process tank|industrial blender|industrial reactor|flue gas cooler|heat recovery).*"))return "Equipment manufacturing";
   return "Other equipment / manual review";
  }
+ private final android.util.LruCache<String,Integer> titleScores=new android.util.LruCache<>(2048);
  private int qualificationScore(JSONObject bid){
   String title=bid.optString("title").toLowerCase(Locale.ROOT);
-  int points=workCategory(title).equals("Refurbishment / service")?75:workCategory(title).equals("Tube bundle / components")?70:workCategory(title).equals("Equipment manufacturing")?65:35;
-  if(title.matches(".*(supply of spare|spare part|consumable|gasket only|seal only|repair kit).*"))points-=25;
+  Integer base=titleScores.get(title);
+  if(base==null){
+   String category=workCategory(title);
+   base=category.equals("Refurbishment / service")?75:category.equals("Tube bundle / components")?70:category.equals("Equipment manufacturing")?65:35;
+   if(title.matches(".*(supply of spare|spare part|consumable|gasket only|seal only|repair kit).*"))base-=25;
+   titleScores.put(title,base);
+  }
+  int points=base;
   JSONObject ai=aiReviews.get(bid.optString("bidId"));
   if(ai!=null){
    String verdict=ai.optString("verdict");
@@ -875,13 +882,13 @@ public class GemBrowserActivity extends Activity {
   String url="";
   if(links!=null)for(int i=0;i<links.length();i++){
    String candidate=links.optString(i,"");
-   if(safe(Uri.parse(candidate))){url=candidate;break;}
+   if(safeGemDocument(Uri.parse(candidate))){url=candidate;break;}
   }
   if(url.isEmpty()){
-   java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)^GEM/20\\d{2}/B/(\\d+)$").matcher(id);
-   if(m.matches())url="https://bidplus.gem.gov.in/showbidDocument/"+m.group(1);
+   String listing=bid.optString("url");
+   if(safeGemDocument(Uri.parse(listing))&&!listing.contains("/all-bids"))url=listing;
   }
-  if(url.isEmpty()||!safe(Uri.parse(url))){showDocumentLinks(bid);return;}
+  if(url.isEmpty()){showDocumentLinks(bid);return;}
   try{
    startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));
    state.setText("Opening GeM bid document for "+id+". Download depends on GeM access.");
@@ -890,7 +897,7 @@ public class GemBrowserActivity extends Activity {
  private void showDocumentLinks(JSONObject bid){
   JSONArray links=bid.optJSONArray("documentLinks");
   ArrayList<String> urls=new ArrayList<>();
-  if(links!=null)for(int i=0;i<links.length();i++){String u=links.optString(i);if(safe(Uri.parse(u)))urls.add(u);}
+  if(links!=null)for(int i=0;i<links.length();i++){String u=links.optString(i);if(safeGemDocument(Uri.parse(u)))urls.add(u);}
   if(urls.isEmpty()){new android.app.AlertDialog.Builder(this).setTitle("GeM technical documents").setMessage("No public document URL was exposed on this listing card. Open the GeM bid and use its document/download section, then import the PDF for AI analysis. Login-only documents cannot be fetched automatically.").setPositiveButton("Open bid", (d,w)->{String url=bid.optString("url");browser.setVisibility(View.VISIBLE);dashboard.setVisibility(View.GONE);showingDashboard=false;browser.loadUrl(safe(Uri.parse(url))?url:GEM);}).setNegativeButton("Close",null).show();return;}
   String[] labels=new String[urls.size()];for(int i=0;i<labels.length;i++)labels[i]="GeM document "+(i+1);
   new android.app.AlertDialog.Builder(this).setTitle("Public document links").setItems(labels,(d,w)->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(urls.get(w))))).setNegativeButton("Close",null).show();
@@ -986,8 +993,8 @@ public class GemBrowserActivity extends Activity {
   TextView info=new TextView(this);info.setTextColor(uiText());info.setText("Local OmniRoute • Termux must be running on this phone. Enter the local OmniRoute gateway key below. Your provider keys stay in OmniRoute.");content.addView(info);
   TextView address=new TextView(this);address.setTextColor(uiMuted());address.setText("Server: http://127.0.0.1:20128/v1");address.setPadding(0,dp(12),0,dp(8));content.addView(address);
   EditText model=new EditText(this);model.setSingleLine(true);model.setHint("OmniRoute model ID");model.setText(omniModel());styleDialogField(model);content.addView(model);
-  EditText apiKey=new EditText(this);apiKey.setSingleLine(true);apiKey.setHint("OmniRoute gateway API key");apiKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);apiKey.setText(OmniSecret.load(this));styleDialogField(apiKey);content.addView(apiKey);
-  TextView result=new TextView(this);result.setTextColor(uiMuted());result.setText("Not tested");result.setPadding(0,dp(12),0,dp(12));content.addView(result);
+  EditText apiKey=new EditText(this);apiKey.setSingleLine(true);apiKey.setHint("OmniRoute gateway API key");apiKey.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);styleDialogField(apiKey);content.addView(apiKey);
+  TextView result=new TextView(this);result.setTextColor(uiMuted());try{apiKey.setText(OmniSecret.load(this));result.setText("Not tested");}catch(java.io.IOException e){result.setText(e.getMessage());}result.setPadding(0,dp(12),0,dp(12));content.addView(result);
   Button test=button("Test local connection");content.addView(test,spacedAction(10));
   test.setOnClickListener(v->{
    String id=model.getText().toString().trim();if(id.isEmpty()){model.setError("Enter a model ID");return;}

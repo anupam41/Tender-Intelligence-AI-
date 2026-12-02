@@ -28,6 +28,7 @@ public final class TenderWordExport {
   body.append(para("Shortlisted Tender",true));
   body.append(para("GeM Bid: "+id,false));
   body.append(para("Title: "+bid.optString("title","Not provided"),false));
+  body.append(para("Status: "+bid.optString("trackingStage","Shortlisted"),false));
   body.append(para("Closing date: "+bid.optString("deadlineText","Not provided"),false));
   body.append(para("Original GeM listing: "+(url.isEmpty()?"Not available":url),false));
   body.append(para("AI assessment",true));
@@ -75,6 +76,7 @@ public final class TenderWordExport {
    JSONObject review=reviews.get(id);
    body.append(para((++index)+". "+bid.optString("title","Untitled tender"),true));
    body.append(para("GeM bid: "+id,false));
+   body.append(para("Status: "+bid.optString("trackingStage","Shortlisted"),false));
    body.append(para("Closing: "+bid.optString("deadlineText","Not provided"),false));
    String url=documentUrl(bid);
    body.append(para("GeM document: "+(url.isEmpty()?"Not available":url),false));

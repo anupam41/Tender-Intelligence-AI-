@@ -54,7 +54,7 @@ public final class TenderSearch {
   j.put("status","GeM ongoing listing — confirm on portal");
   return j;
  }
- public static final class Stats{public int requests,blocked,pages;public final ArrayList<String> errors=new ArrayList<>();}
+ public static final class Stats{public int requests,blocked,pages,capped;public final ArrayList<String> errors=new ArrayList<>();}
  public static final class Result{public final ArrayList<JSONObject> tenders;public final Stats stats;Result(ArrayList<JSONObject> a,Stats s){tenders=a;stats=s;}}
  public interface Progress{void update(String message);}
  public static Result scan(Progress progress)throws Exception{
@@ -66,17 +66,18 @@ public final class TenderSearch {
    for(int p=1;p<=MAX_PAGES_PER_QUERY;p++){
     progress.update("GeM: "+query+" • page "+p+"/"+MAX_PAGES_PER_QUERY+" • "+found.size()+" candidates");
     try{
-     JSONObject response=page(token,query,p);stats.requests++;stats.pages++;
+     stats.requests++;JSONObject response=page(token,query,p);stats.pages++;
      if(response.optInt("code",0)==404)break;
      if(response.optInt("code",0)!=200){stats.errors.add("GeM "+query+": response "+response.optInt("code"));break;}
-     JSONObject inner=response.optJSONObject("response");if(inner==null)break;inner=inner.optJSONObject("response");if(inner==null)break;
-     JSONArray docs=inner.optJSONArray("docs");if(docs==null||docs.length()==0)break;
+     JSONObject inner=response.getJSONObject("response").getJSONObject("response");
+     JSONArray docs=inner.getJSONArray("docs");if(docs.length()==0)break;
      for(int i=0;i<docs.length();i++){JSONObject doc=docs.optJSONObject(i);if(doc==null)continue;JSONObject item=normalize(doc);
       if(!EquipmentKeywords.matches(item.optString("title")+" "+item.optString("snippet"))){stats.blocked++;continue;}
-      String bid=item.optString("bidId");String key=bid.isEmpty()?item.optString("url"):bid;
+      String key=TenderFilter.normalizedKey(item);
       found.put(key,item);
      }
-     if(p*10>=inner.optInt("numFound",0)||docs.length()<10)break;
+     if(inner.optInt("start",(p-1)*10)+docs.length()>=inner.optInt("numFound",Integer.MAX_VALUE)||(!inner.has("numFound")&&docs.length()<10))break;
+     if(p==MAX_PAGES_PER_QUERY)stats.capped++;
      try{Thread.sleep(650);}catch(InterruptedException e){Thread.currentThread().interrupt();return new Result(new ArrayList<>(found.values()),stats);}
     }catch(Exception e){if(e.getMessage()!=null&&e.getMessage().contains("403"))throw e;stats.errors.add("GeM "+query+" page "+p+": "+e.getMessage());break;}
    }

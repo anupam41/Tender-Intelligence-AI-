@@ -44,23 +44,36 @@
   }
   let term, page, input, before, beforeEmpty, confirmed, pending, error, expected;
   const empty = () => /\bno (?:matching |bid |tender )?(?:records?|results?|bids?|data) (?:found|available)\b/i.test(document.body.innerText);
-  if (window.jQuery) window.jQuery(document).on('ajaxComplete.tenderRadar', (_e,xhr,opts) => {
-    if (!String(opts.url).includes('all-bids-data')) return;
+  let waitingForReply = false;
+  function requestedPage(opts) {
+    if (!pending || !String(opts.url).includes('all-bids-data')) return false;
     try {
       const raw = typeof opts.data === 'string' ? new URLSearchParams(opts.data).get('payload') : opts.data.payload;
       const sent = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      if (!sent || String(sent.param.searchBid).toLowerCase() !== term.toLowerCase() || Number(sent.page) !== page) return;
-      if (xhr.status !== 200) { error = 'GeM HTTP '+xhr.status; return; }
-      const data = xhr.responseJSON || JSON.parse(xhr.responseText);
-      const resp = data.response && data.response.response;
-      if (Number(data.code) === 404 || (resp && Array.isArray(resp.docs) && resp.docs.length === 0)) { confirmed='empty'; return; }
-      if (resp && Array.isArray(resp.docs)) {
-        expected = resp.docs.map(d=>String([].concat(d.b_bid_number || '')[0]).toUpperCase()).filter(id=>bidPattern.test(id));
-        confirmed='rows';
-      }
-    } catch (_) { /* Portal versions without a readable payload are observed via the visible DOM. */ }
-  });
-  function begin() { before=fingerprint(cards()); beforeEmpty=empty(); confirmed=''; error=''; expected=[]; pending=true; }
+      return sent && sent.param && String(sent.param.searchBid).toLowerCase() === term.toLowerCase() && Number(sent.page) === page;
+    } catch (_) { return false; }
+  }
+  if (window.jQuery) {
+    const events = window.jQuery(document);
+    events.on('ajaxSend.tenderRadar', (_event, _xhr, opts) => {
+      if (requestedPage(opts)) waitingForReply=true;
+    });
+    events.on('ajaxComplete.tenderRadar', (_event,xhr,opts) => {
+      if (!requestedPage(opts)) return;
+      waitingForReply=false;
+      if (xhr.status !== 200) { error='GeM HTTP '+xhr.status; return; }
+      try {
+        const data = xhr.responseJSON || JSON.parse(xhr.responseText);
+        const resp = data.response && data.response.response;
+        if (Number(data.code) === 404) { confirmed='empty'; return; }
+        if ((data.code != null && Number(data.code)!==200) || !resp || !Array.isArray(resp.docs))
+          throw new Error('Unexpected GeM search response');
+        expected=resp.docs.map(d=>String([].concat(d.b_bid_number || '')[0]).toUpperCase()).filter(id=>bidPattern.test(id));
+        confirmed=resp.docs.length?'rows':'empty';
+      } catch (_) { error='GeM returned an unreadable search response'; }
+    });
+  }
+  function begin() { before=fingerprint(cards()); beforeEmpty=empty(); confirmed=''; error=''; expected=[]; pending=true; waitingForReply=false; }
   function search(keyword) {
     const fields=findAll('input').filter(el=>shown(el) && enabled(el));
     input=fields.find(el=>/searchBid|search_bid|bid_search/i.test(el.id+' '+el.name)) ||
@@ -80,11 +93,11 @@
   }
   function read() {
     if (error) return {state:'failed',reason:error};
-    if (!pending || !input || input.value.trim().toLowerCase() !== term.toLowerCase()) return {state:'loading'};
+    if (waitingForReply || !pending || !input || input.value.trim().toLowerCase() !== term.toLowerCase()) return {state:'loading'};
     if (confirmed==='empty') return {state:'empty'};
     const items=cards(), signature=fingerprint(items);
-    if (!items.length) return {state:empty() && !beforeEmpty ? 'empty' : 'loading'};
-    if (confirmed==='rows' && expected.length && !expected.every(id=>items.some(b=>b.bidId===id))) return {state:'loading'};
+    if (!items.length) return {state:!confirmed && empty() && !beforeEmpty ? 'empty' : 'loading'};
+    if (confirmed==='rows' && expected.length && fingerprint(items)!==[...new Set(expected)].sort().join('|')) return {state:'loading'};
     if (signature===before && !(confirmed==='rows' && expected.length)) return {state:'loading'};
     return {state:'ready',items,signature,hasNext:!!nextControl()};
   }

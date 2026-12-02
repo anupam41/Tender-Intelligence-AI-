@@ -12,7 +12,9 @@ public final class TenderFilter {
   String bid=j.optString("bidId").trim().toUpperCase(Locale.ROOT);
   if(BID.matcher(bid).matches())return "gem:"+bid;
   String url=j.optString("url").trim();
-  try{URI uri=new URI(url).normalize();String host=uri.getHost()==null?"":uri.getHost().toLowerCase(Locale.ROOT);String path=uri.getPath()==null?"":uri.getPath().replaceAll("/+$","");String query=uri.getRawQuery();return "url:"+host+path+(query==null?"":"?"+query);}catch(Exception e){return "url:"+url;}
+  try{URI uri=new URI(url).normalize();String host=uri.getHost()==null?"":uri.getHost().toLowerCase(Locale.ROOT);String path=uri.getPath()==null?"":uri.getPath().replaceAll("/+$","");String query=uri.getRawQuery();if(query==null && (path.isEmpty() || path.equals("/all-bids"))){
+    return "listing:"+new JSONArray(Arrays.asList(host,j.optString("title"),j.optString("snippet"),j.optString("deadline"))).toString();
+   }return "url:"+host+path+(query==null?"":"?"+query);}catch(Exception e){return "url:"+url;}
  }
  public static String reason(JSONObject j){
   if(!TenderSearch.allowed(j.optString("url")))return "Not on approved source host";

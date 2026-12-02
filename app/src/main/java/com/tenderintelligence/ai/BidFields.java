@@ -17,6 +17,7 @@ final class BidFields {
   for(String field:new String[]{"title","deadlineText","buyer","url"}){
    String value=fresh.optString(field).trim();
    if(value.isEmpty() || value.equals(saved.optString(field)))continue;
+   if(field.equals("deadlineText") && value.length()==10 && saved.optString(field).startsWith(value+" ") && closing(saved.optString(field))!=null)continue;
    if(field.equals("title") && value.equalsIgnoreCase("GeM bid"))continue;
    if(field.equals("url") && value.endsWith("/all-bids"))continue;
    saved.put(field,value);changed=true;

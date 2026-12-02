@@ -10,18 +10,19 @@ function portal() {
   const input = Object.assign(new Input(),{id:'searchBid',type:'text',blur(){},dispatchEvent(){},closest(){},getBoundingClientRect:()=>rect});
   const button={innerText:'Search',getAttribute:()=>'',closest(){},getBoundingClientRect:()=>({...rect,left:125}),click(){}};
   const next={...button,innerText:'→',getAttribute:k=>k==='aria-label'?'Next page':''};
-  let nodes=[],callback;
+  let nodes=[]; const handlers={};
   const document={body:{innerText:'Loading'},querySelectorAll(selector){
     if(selector==='input')return [input];
     if(selector.includes('strong'))return nodes;
     return [button,next];
   }};
-  const window={jQuery:()=>({on:(event,handler)=>callback=handler})};
+  const window={jQuery:()=>({on:(event,handler)=>{handlers[event]=handler;}})};
   vm.runInNewContext(script,{window,document,URL,URLSearchParams,HTMLInputElement:Input,Event:class {}});
   return {scan:window.tenderRadar,document,
     rows(ids){document.body.innerText='Bids';nodes=ids.map(id=>({children:[],textContent:id,
       innerText:id+'\nItem: SWAS Cooler\nEnd Date: 20-12-2027 3:00 PM',querySelectorAll:()=>[]}));},
-    response(term,page,docs){callback(null,{status:200,responseJSON:{code:200,response:{response:{docs:docs.map(b_bid_number=>({b_bid_number}))}}}},
+    send(term,page){handlers["ajaxSend.tenderRadar"](null,null,{url:"/all-bids-data",data:{payload:{page,param:{searchBid:term}}}});},
+    response(term,page,docs){handlers["ajaxComplete.tenderRadar"](null,{status:200,responseJSON:{code:200,response:{response:{docs:docs.map(b_bid_number=>({b_bid_number}))}}}},
       {url:'/all-bids-data',data:'payload='+encodeURIComponent(JSON.stringify({page,param:{searchBid:term}}))});}
   };
 }
@@ -39,4 +40,14 @@ test('distinct fifth bid, accessible next control and stale DOM',()=>{
   const changed=[...ids.slice(0,4),'GEM/2027/B/6'];p.response('SWAS cooler',2,changed);
   assert.equal(p.scan.read().state,'loading');
   p.rows(changed);assert.notEqual(first.signature,p.scan.read().signature);
+});
+
+test('ignore changed cards and an empty banner while the matching request is in flight',()=>{
+  const p=portal();
+  p.scan.search('Heater');p.send('Heater',1);
+  p.document.body.innerText='No records found';assert.equal(p.scan.read().state,'loading');
+  p.rows(['GEM/2027/B/90']);assert.equal(p.scan.read().state,'loading');
+  p.response('Heater',1,['GEM/2027/B/22']);
+  p.rows(['GEM/2027/B/22','GEM/2027/B/90']);assert.equal(p.scan.read().state,'loading');
+  p.rows(['GEM/2027/B/22']);assert.equal(p.scan.read().state,'ready');
 });
