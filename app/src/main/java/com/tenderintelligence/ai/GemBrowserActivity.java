@@ -65,7 +65,7 @@ public class GemBrowserActivity extends Activity {
  private final LinkedHashMap<String,JSONObject> collected=new LinkedHashMap<>();
  private TextView collectedCount;
  private static final String OMNI_URL="http://127.0.0.1:20128/v1/chat/completions";
- private EditText pendingPdfScope;
+ private JSONObject pendingPdfBid;
  private final LinkedHashMap<String,JSONObject> aiReviews=new LinkedHashMap<>();
  private static final int PICK_TENDER_PDF=4207, SAVE_SHORTLIST_DOCX=4208;
  private final LinkedHashMap<String,JSONObject> shortlisted=new LinkedHashMap<>();
@@ -76,7 +76,13 @@ public class GemBrowserActivity extends Activity {
  }
  @Override public void onCreate(Bundle bundle){
   super.onCreate(bundle);
-  if(bundle!=null)sessionReportId=bundle.getString("report_session_id");
+  if(bundle!=null){
+   sessionReportId=bundle.getString("report_session_id");selectedHistoryReportId=bundle.getString("pending_history");
+   try{
+    if(bundle.containsKey("pending_pdf"))pendingPdfBid=new JSONObject(bundle.getString("pending_pdf"));
+    if(bundle.containsKey("pending_word"))pendingWordBid=new JSONObject(bundle.getString("pending_word"));
+   }catch(JSONException e){android.util.Log.w("TenderRadar","Could not restore document selection",e);}
+  }
   if(sessionReportId==null)sessionReportId=newSessionReportId();
   getWindow().setStatusBarColor(themeColor(0xfff4faf7,0xff0a121a));getWindow().setNavigationBarColor(themeColor(0xfff4faf7,0xff0a121a));getWindow().getDecorView().setSystemUiVisibility(darkMode()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
   LinearLayout page=new LinearLayout(this);page.setOrientation(1);page.setBackgroundColor(dynamicSurface());setContentView(page);page.setOnApplyWindowInsetsListener((v,insets)->{int top=android.os.Build.VERSION.SDK_INT>=30?insets.getInsets(android.view.WindowInsets.Type.statusBars()).top:insets.getSystemWindowInsetTop();v.setPadding(0,top,0,0);return insets;});
@@ -334,49 +340,53 @@ public class GemBrowserActivity extends Activity {
  };
  private void scheduleAutoReview(){autoHandler.removeCallbacks(autoReviewTask);autoHandler.postDelayed(autoReviewTask,900);}
  private void finishAutoReview(){autoReviewActive=false;currentReviewId="";scheduleAutoReview();}
- private void analyzeInline(JSONObject bid){
+ private static final String REVIEW_INSTRUCTIONS="You review Indian industrial fabrication tenders for ADITYA UDYOG HEATXCHANGER PVT. LTD. Its user-supplied catalogue describes manufacturing, refurbishment and services for shell-and-tube, fin-tube and plate heat exchangers, condensers, turbine/generator/stator/oil/air coolers, LP/HP heaters, air preheaters, U-tube and copper/brass tube bundles, radiators, vaporizers, pressure vessels, storage tanks, reactors, blenders, expansion bellows, FRP cooling towers, and customized retubing, hydrojet cleaning and rubber/FRP lining. The facility catalogue lists plate rolling, tube flaring, MIG/TIG/ARC welding, machining, hydraulic press, NDT and third-party inspection arrangements. Treat these as claimed general capabilities, NOT proof of qualification for a specific tender. Prioritize manufacturing, refurbishment, retubing, tube bundles, heat transfer equipment and plant service work; reject unrelated household appliances, generic spare parts and standalone material supply unless document evidence establishes fabrication scope. Return these clearly labeled concise sections in order: Verdict (Relevant/Unclear/Not relevant); Buyer; Equipment; Quantity; Closing date; Scope; Fabrication fit (Suitable/Possible/Unclear/Not suitable, with reason); Missing specifications (drawings, material grades, dimensions, design pressure, tests and inspection only where not provided); Risks; Recommendation (Quote candidate/Manual review/Reject). Distinguish supply of spare tubes from fabrication of a complete exchanger, tube bundle or retubing. Only use supplied document evidence; mark unknown fields Not provided. Never invent specifications or claim the tender is verified. Distinguish industrial equipment from household appliances.";
+ private void analyzeInline(JSONObject bid){reviewDocument(bid,null);}
+ private void reviewDocument(JSONObject bid,Uri imported){
   String id=bid.optString("bidId");
-  if(analyzingBids.contains(id))return;
-  if(aiReviews.containsKey(id)){showSavedReview(id);return;}
-  
-  analyzingBids.add(id);renderDashboard();
-  EditText extracted=new EditText(this);
-  extracted.addTextChangedListener(new android.text.TextWatcher(){
-   public void beforeTextChanged(CharSequence x,int a,int c,int z){}
-   public void onTextChanged(CharSequence x,int a,int b,int c){}
-   public void afterTextChanged(android.text.Editable x){
-    if(!"auto_pdf_ready".equals(extracted.getTag())||x.length()<80)return;
-    extracted.setTag("ai_running");
-    String document=x.toString(),modelId=omniModel();
-    final String evidenceType="Public GeM PDF (attachments and complete technical specifications not verified)";
-    state.setText("Analyzing "+id+" with AI…");
-    new Thread(()->{
-     try{
-      String response=requestProviderReview("You review Indian industrial fabrication tenders for ADITYA UDYOG HEATXCHANGER PVT. LTD. Its user-supplied catalogue describes manufacturing, refurbishment and services for shell-and-tube, fin-tube and plate heat exchangers, condensers, turbine/generator/stator/oil/air coolers, LP/HP heaters, air preheaters, U-tube and copper/brass tube bundles, radiators, vaporizers, pressure vessels, storage tanks, reactors, blenders, expansion bellows, FRP cooling towers, and customized retubing, hydrojet cleaning and rubber/FRP lining. The facility catalogue lists plate rolling, tube flaring, MIG/TIG/ARC welding, machining, hydraulic press, NDT and third-party inspection arrangements. Treat these as claimed general capabilities, NOT proof of qualification for a specific tender. Prioritize manufacturing, refurbishment, retubing, tube bundles, heat transfer equipment and plant service work; reject unrelated household appliances, generic spare parts and standalone material supply unless document evidence establishes fabrication scope. Return these clearly labeled concise sections in order: Verdict (Relevant/Unclear/Not relevant); Buyer; Equipment; Quantity; Closing date; Scope; Fabrication fit (Suitable/Possible/Unclear/Not suitable, with reason); Missing specifications (drawings, material grades, dimensions, design pressure, tests and inspection only where not provided); Risks; Recommendation (Quote candidate/Manual review/Reject). Distinguish supply of spare tubes from fabrication of a complete exchanger, tube bundle or retubing. Only use supplied document evidence; mark unknown fields Not provided. Never invent specifications or claim the tender is verified. Distinguish industrial equipment from household appliances.","EVIDENCE STATUS: "+evidenceType+"\\nDo not assume the full buyer specification, drawings or attachments were provided. Explicitly list what must be checked before quotation.\\n"+"GeM bid: "+bid.optString("bidId")+"\\nListing title: "+bid.optString("title")+"\\nClosing date from listing: "+bid.optString("deadlineText")+"\\nDocument excerpt:\\n"+document.substring(0,Math.min(document.length(),18000)));
-      runOnUiThread(()->{saveAiReview(bid,response,modelId,evidenceType);state.setText("Provisional AI review saved for "+bid.optString("bidId"));renderDashboard();});
-
-     }catch(Exception e){runOnUiThread(()->{state.setText("AI connection failed for "+id+". Analysis paused until connection is restored in Settings.");apiFailedReviews.add(id);aiConnectionPaused=true;});}
-     finally{runOnUiThread(()->{analyzingBids.remove(id);renderDashboard();finishAutoReview();});}
-    }).start();
+  if(!analyzingBids.add(id))return;
+  String model=omniModel();String title=bid.optString("title"),closing=bid.optString("deadlineText");
+  List<String> links=new ArrayList<>();JSONArray listed=bid.optJSONArray("documentLinks");
+  if(listed!=null)for(int i=0;i<listed.length();i++){String url=listed.optString(i);if(safeGemDocument(Uri.parse(url))&&!links.contains(url))links.add(url);}
+  String listing=bid.optString("url");renderDashboard();
+  new Thread(()->{
+   boolean contactingAI=false;
+   try{
+    PdfTenderReader.Result pdf;
+    if(imported==null)pdf=readListingDocument(id,listing,links);
+    else{
+     pdf=PdfTenderReader.read(this,imported);
+     DocumentIdentity.check(id,pdf.text,true);
+     pdf.source="User-selected PDF";
+    }
+    if(pdf.text.length()<80)throw new IOException("Insufficient readable technical scope");
+    String excerpt=pdf.text.substring(0,Math.min(18000,pdf.text.length()));
+    String source=pdf.source+" • "+pdf.pages+" pages • first "+excerpt.length()+" characters";
+    contactingAI=true;
+    String response=requestProviderReview(model,REVIEW_INSTRUCTIONS,
+      "Bid: "+id+"\nTitle: "+title+"\nListing deadline: "+closing+"\nEvidence: "+source+"\nDocument excerpt:\n"+excerpt);
+    runOnUiThread(()->{
+     if(isDestroyed())return;
+     saveAiReview(bid,response,model,source,pdf.sha256,excerpt);
+     failedAutoReviews.remove(id);apiFailedReviews.remove(id);
+     state.setText("PDF review saved for "+id);
+    });
+   }catch(Exception e){
+    final boolean providerFailed=contactingAI;
+    runOnUiThread(()->{
+     if(isDestroyed())return;
+     if(providerFailed){apiFailedReviews.add(id);aiConnectionPaused=true;}
+     else failedAutoReviews.add(id);
+     state.setText(id+" • "+(e.getMessage()==null?"Review unavailable":e.getMessage()));
+    });
+   }finally{
+    runOnUiThread(()->{
+     if(isDestroyed())return;
+     analyzingBids.remove(id);renderDashboard();
+     if(id.equals(currentReviewId))finishAutoReview();else scheduleAutoReview();
+    });
    }
-  });
-  Button trigger=button("Loading");trigger.setTag("auto_review");
-  state.setText("Reading GeM document for "+id+"…");
-  loadPublicPdfInto(bid,extracted,trigger);
-  autoHandler.postDelayed(()->{
-   if(analyzingBids.contains(id)&&!"ai_running".equals(extracted.getTag())&&extracted.length()<80){
-    analyzingBids.remove(id);failedAutoReviews.add(id);renderDashboard();finishAutoReview();
-    state.setText("Public PDF not available for "+id+". Manual import may be needed.");
-   }
-  },45000);
- }
- private void onAutoDocumentFailure(JSONObject bid,String reason){
-  String id=bid.optString("bidId");
-  if(!analyzingBids.remove(id))return;
-  failedAutoReviews.add(id);
-  state.setText(reason+" • "+id+" skipped; continuing queue.");
-  renderDashboard();
-  finishAutoReview();
+  },"tender-pdf-review").start();
  }
  private void addMetric(LinearLayout row,String value,String label,int color){
   LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);
@@ -694,8 +704,20 @@ public class GemBrowserActivity extends Activity {
    content.addView(dashText(review.optString("verdict","Needs review")+"  •  "+review.optInt("score",0)+"/100 (indicative)",16,uiAccent()));
    content.addView(dashText("Priority: "+review.optString("priority","Needs review"),14,uiText()));
    content.addView(dashText("Evidence: "+review.optString("source","Source not recorded"),13,uiMuted()));
+   if(review.has("submittedExcerpt")){
+    Button evidence=button("View text sent for review");content.addView(evidence,spacedAction(8));
+    evidence.setOnClickListener(v->showStyledDialog(new android.app.AlertDialog.Builder(this)
+      .setTitle("Document excerpt").setMessage(review.optString("submittedExcerpt")).setPositiveButton("Close",null)));
+   }
    addStructuredReview(content,review.optString("report","No summary provided"));
   }
+  Button manual=button("Import PDF for this bid");content.addView(manual,spacedAction(8));
+  manual.setEnabled(!analyzingBids.contains(id));
+  manual.setOnClickListener(v->{
+   pendingPdfBid=bid;
+   Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/pdf").addCategory(Intent.CATEGORY_OPENABLE);
+   try{startActivityForResult(pick,PICK_TENDER_PDF);}catch(android.content.ActivityNotFoundException e){state.setText("PDF picker unavailable");}
+  });
   content.addView(dashText("Assessment is provisional. Confirm specifications, buyer requirements, eligibility and deadlines on GeM.",12,uiMuted()));
   Button document=button("Open GeM document");document.setBackground(flatShape(dynamicSurface(),12));content.addView(document,spacedAction(12));document.setOnClickListener(v->openBidPdf(bid));
   if(!shortlisted.containsKey(id)){
@@ -858,15 +880,14 @@ public class GemBrowserActivity extends Activity {
  private void restoreAiReviews(){
   try{JSONArray a=new JSONArray(getPreferences(0).getString("gem_ai_reviews","[]"));for(int i=0;i<a.length();i++){JSONObject j=a.optJSONObject(i);if(j!=null&&!j.optString("bidId").isEmpty())aiReviews.put(j.optString("bidId"),j);}}catch(Exception ignored){}
  }
- private void saveAiReview(JSONObject bid,String response,String modelId){saveAiReview(bid,response,modelId,"User-imported or supplied text (technical completeness not verified)");}
- private void saveAiReview(JSONObject bid,String response,String modelId,String evidenceType){
+ private void saveAiReview(JSONObject bid,String response,String modelId,String evidenceType,String hash,String excerpt){
   String verdict="Needs review";
-  java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(?i)verdict[^\\\\n]{0,50}?(not relevant|irrelevant|unclear|needs review|relevant)").matcher(response);
+  java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(?im)^\\s*(?:[-*#]+\\s*)*verdict[\\s:*–-]*(not relevant|irrelevant|unclear|needs review|relevant)\\b").matcher(response);
   if(matcher.find()){String v=matcher.group(1).toLowerCase(Locale.ROOT);verdict=v.equals("relevant")?"Relevant":v.equals("not relevant")||v.equals("irrelevant")?"Not relevant":"Needs review";}
   int score=verdict.equals("Relevant")?60:verdict.equals("Not relevant")?10:40;
   String lowerReport=response.toLowerCase(Locale.ROOT);
-  String priority=verdict.equals("Not relevant")?"Low":verdict.equals("Relevant")&&lowerReport.contains("fabrication fit:")&&!lowerReport.contains("fabrication fit: unclear")?"Review for quotation":"Needs review";
-  try{JSONObject j=new JSONObject().put("bidId",bid.optString("bidId")).put("verdict",verdict).put("score",score).put("priority",priority).put("report",response).put("model",modelId).put("reviewedAt",System.currentTimeMillis()).put("source",evidenceType).put("evidenceVerified",false);aiReviews.put(bid.optString("bidId"),j);
+  String priority=verdict.equals("Not relevant")?"Low":verdict.equals("Relevant")&&lowerReport.contains("fabrication fit:")&&!lowerReport.contains("fabrication fit: unclear")&&!lowerReport.contains("fabrication fit: not suitable")?"Review for quotation":"Needs review";
+  try{JSONObject j=new JSONObject().put("bidId",bid.optString("bidId")).put("verdict",verdict).put("score",score).put("priority",priority).put("report",response).put("model",modelId).put("reviewedAt",System.currentTimeMillis()).put("source",evidenceType).put("documentSha256",hash).put("submittedExcerpt",excerpt).put("evidenceVerified",false);aiReviews.put(bid.optString("bidId"),j);
    JSONArray a=new JSONArray();for(JSONObject item:aiReviews.values())a.put(item);getPreferences(0).edit().putString("gem_ai_reviews",a.toString()).apply();
   }catch(Exception e){state.setText("Assessment displayed but could not be saved");}
  }
@@ -880,78 +901,53 @@ public class GemBrowserActivity extends Activity {
   String host=uri==null?null:uri.getHost();
   return uri!=null&&"https".equalsIgnoreCase(uri.getScheme())&&host!=null&&(host.equals("gem.gov.in")||host.endsWith(".gem.gov.in"));
  }
- private void discoverBidPdf(JSONObject bid,EditText target,Button trigger){
-  String url=bid.optString("url","");
-  Uri uri=Uri.parse(url);
-  if(!safeGemDocument(uri)||url.equals(GEM)||url.contains("/all-bids")){
-   trigger.setEnabled(true);target.setHint("No public document URL detected for this bid. Import the PDF if needed.");if("auto_review".equals(trigger.getTag()))onAutoDocumentFailure(bid,"No direct document URL");return;
-  }
-  trigger.setEnabled(false);
-  state.setText("Checking public bid page for PDF documents…");
-  new Thread(()->{
-   HttpURLConnection conn=null;
+ private PdfTenderReader.Result readListingDocument(String id,String listing,List<String> links)throws Exception{
+  String failure="No public PDF found. Import the official document from tender details.";
+  if(safeGemDocument(Uri.parse(listing))&&!listing.contains("/all-bids")&&!links.contains(listing))links.add(listing);
+  for(int i=0;i<links.size()&&i<12;i++){
+   String url=links.get(i);
+   HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
+   File file=null;
    try{
-    conn=(HttpURLConnection)new URL(url).openConnection();
-    conn.setConnectTimeout(12000);conn.setReadTimeout(16000);conn.setInstanceFollowRedirects(false);
-    if(conn.getResponseCode()!=200)throw new IOException("GeM bid page HTTP "+conn.getResponseCode());
-    String mime=conn.getContentType();
-    if(mime==null||!mime.toLowerCase(Locale.ROOT).contains("text/html"))throw new IOException("Bid page is not public HTML");
-    ByteArrayOutputStream output=new ByteArrayOutputStream();
-    try(InputStream in=conn.getInputStream()){byte[] buffer=new byte[4096];int n;while((n=in.read(buffer))!=-1){if(output.size()+n>1024*1024)break;output.write(buffer,0,n);}}
-    String html=output.toString("UTF-8").replace("&amp;","&");
-    java.util.regex.Matcher matcher=java.util.regex.Pattern.compile("(?i)(?:https?://|/)[^\\\"'\\s<>]+[.]pdf(?:[?][^\\\"'\\s<>]*)?").matcher(html);
-    String found="";
-    while(matcher.find()){
-     String candidate=new URL(new URL(url),matcher.group()).toString();
-     if(safeGemDocument(Uri.parse(candidate))){found=candidate;break;}
+    conn.setConnectTimeout(12000);conn.setReadTimeout(20000);conn.setInstanceFollowRedirects(false);
+    if(conn.getResponseCode()!=200)throw new IOException("Document HTTP "+conn.getResponseCode());
+    String type=String.valueOf(conn.getContentType()).toLowerCase(Locale.ROOT);
+    if(type.contains("text/html")){
+     try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+      byte[] buf=new byte[4096];int n;
+      while(out.size()<1024*1024&&(n=in.read(buf))!=-1)out.write(buf,0,n);
+      String html=out.toString("UTF-8").replace("&amp;","&");
+      java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)(?:https?://|/)[^\\\"'\\s<>]+[.]pdf(?:[?][^\\\"'\\s<>]*)?").matcher(html);
+      while(m.find()&&links.size()<12){
+       String candidate=new URL(new URL(url),m.group()).toString();
+       if(safeGemDocument(Uri.parse(candidate))&&!links.contains(candidate))links.add(candidate);
+      }
+     }
+     continue;
     }
-    final String pdf=found;
-    runOnUiThread(()->{
-     trigger.setEnabled(true);
-     if(pdf.isEmpty()){target.setHint("GeM did not expose a public PDF. Import a document if available.");if("auto_review".equals(trigger.getTag()))onAutoDocumentFailure(bid,"No public PDF found");return;}
-     try{JSONArray links=bid.optJSONArray("documentLinks");if(links==null){links=new JSONArray();bid.put("documentLinks",links);}links.put(pdf);}catch(Exception ignored){}
-     loadPublicPdfInto(bid,target,trigger);
-    });
-   }catch(Exception e){String error=e.getMessage();runOnUiThread(()->{trigger.setEnabled(true);target.setHint("Automatic document lookup unavailable: "+error+". Import a PDF if needed.");if("auto_review".equals(trigger.getTag()))onAutoDocumentFailure(bid,"GeM document lookup blocked");});}
-   finally{if(conn!=null)conn.disconnect();}
-  }).start();
- }
- private void loadPublicPdfInto(JSONObject bid,EditText target,Button trigger){
-  JSONArray links=bid.optJSONArray("documentLinks");
-  String link="";
-  if(links!=null)for(int i=0;i<links.length();i++){String candidate=links.optString(i);if(safeGemDocument(Uri.parse(candidate))){link=candidate;break;}}
-  if(link.isEmpty()){discoverBidPdf(bid,target,trigger);return;}
-  final String pdfLink=link;trigger.setEnabled(false);target.setText("Reading GeM PDF…");
-  new Thread(()->{
-   File file=null;HttpURLConnection conn=null;
-   try{
-    conn=(HttpURLConnection)new URL(pdfLink).openConnection();
-    conn.setConnectTimeout(15000);conn.setReadTimeout(30000);conn.setInstanceFollowRedirects(false);
-    conn.setRequestProperty("Accept","application/pdf");
-    int code=conn.getResponseCode();if(code!=200)throw new IOException("GeM returned HTTP "+code);
-    String mime=conn.getContentType();
-    if(mime==null||!mime.toLowerCase(Locale.ROOT).contains("pdf"))throw new IOException("GeM did not provide a public PDF");
     file=File.createTempFile("gem_bid_",".pdf",getCacheDir());
     try(InputStream in=conn.getInputStream();OutputStream out=new FileOutputStream(file)){
-     byte[] buf=new byte[8192];int n;long total=0;
+     byte[] buf=new byte[8192];int n,total=0;
      while((n=in.read(buf))!=-1){total+=n;if(total>12*1024*1024)throw new IOException("PDF exceeds 12 MB");out.write(buf,0,n);}
     }
-    PdfTenderReader.Result result=PdfTenderReader.read(this,Uri.fromFile(file));
-    runOnUiThread(()->{target.setTag("auto_pdf_ready");target.setText(result.text);trigger.setEnabled(true);state.setText("GeM PDF extracted ("+result.pages+" pages). Review scope and tap Analyze.");});
-   }catch(Exception e){String message=e.getMessage();runOnUiThread(()->{target.setText("");trigger.setEnabled(true);if("auto_review".equals(trigger.getTag()))onAutoDocumentFailure(bid,"Public PDF download failed");else new android.app.AlertDialog.Builder(this).setTitle("Automatic PDF retrieval unavailable").setMessage(message+"\\nThis GeM document may require a browser session. You can still import it manually.").setPositiveButton("OK",null).show();});}
-   finally{if(conn!=null)conn.disconnect();if(file!=null)file.delete();}
-  }).start();
+    PdfTenderReader.Result pdf=PdfTenderReader.read(this,Uri.fromFile(file));
+    DocumentIdentity.check(id,pdf.text,false);
+    if(pdf.text.length()<80)throw new IOException("Insufficient PDF text");
+    pdf.source=url;return pdf;
+   }catch(Exception e){failure=e.getMessage();}
+   finally{conn.disconnect();if(file!=null)file.delete();}
+  }
+  throw new IOException(failure);
  }
 
-
  private String omniModel(){return getPreferences(0).getString("omni_model","openrouter/liquid/lfm-3.1-7b:free");}
- private String requestProviderReview(String instructions,String prompt) throws Exception{
+ private String requestProviderReview(String selectedModel,String instructions,String prompt) throws Exception{
   HttpURLConnection conn=(HttpURLConnection)new URL(OMNI_URL).openConnection();
   try{
    conn.setRequestMethod("POST");conn.setConnectTimeout(3500);conn.setReadTimeout(65000);conn.setDoOutput(true);
    conn.setRequestProperty("Content-Type","application/json");
    String gatewayKey=OmniSecret.load(this);if(!gatewayKey.isEmpty())conn.setRequestProperty("Authorization","Bearer "+gatewayKey);
-   JSONObject body=new JSONObject().put("model",omniModel()).put("max_tokens",2000).put("messages",new JSONArray().put(new JSONObject().put("role","system").put("content",instructions)).put(new JSONObject().put("role","user").put("content",prompt)));
+   JSONObject body=new JSONObject().put("model",selectedModel).put("max_tokens",2000).put("messages",new JSONArray().put(new JSONObject().put("role","system").put("content",instructions)).put(new JSONObject().put("role","user").put("content",prompt)));
    try(OutputStream out=conn.getOutputStream()){out.write(body.toString().getBytes(StandardCharsets.UTF_8));}
    int code=conn.getResponseCode();
    if(code<200||code>=300){String detail="";try(InputStream err=conn.getErrorStream()){if(err!=null){ByteArrayOutputStream eb=new ByteArrayOutputStream();byte[] tmp=new byte[1024];int n;while((n=err.read(tmp))!=-1&&eb.size()<3000)eb.write(tmp,0,n);detail=new JSONObject(eb.toString("UTF-8")).optJSONObject("error").optString("message","");}}catch(Exception ignored){}throw new IOException("OmniRoute HTTP "+code+(detail.isEmpty()?"":": "+detail));}
@@ -973,7 +969,7 @@ public class GemBrowserActivity extends Activity {
   test.setOnClickListener(v->{
    String id=model.getText().toString().trim();if(id.isEmpty()){model.setError("Enter a model ID");return;}
    try{OmniSecret.save(this,apiKey.getText().toString().trim());}catch(Exception e){result.setText("Cannot save encrypted key: "+e.getMessage());return;}getPreferences(0).edit().putString("omni_model",id).apply();test.setEnabled(false);result.setText("Testing local OmniRoute…");
-   new Thread(()->{String message;try{String answer=requestProviderReview("Reply briefly.","Reply OK");message="Connected • "+answer.substring(0,Math.min(answer.length(),100));}
+   new Thread(()->{String message;try{String answer=requestProviderReview(id,"Reply briefly.","Reply OK");message="Connected • "+answer.substring(0,Math.min(answer.length(),100));}
     catch(Exception e){message="Connection failed: "+e.getMessage();}
     String status=message;runOnUiThread(()->{test.setEnabled(true);result.setText(status);if(status.startsWith("Connected")){aiConnectionPaused=false;apiFailedReviews.clear();scheduleAutoReview();}});}).start();
   });
@@ -981,65 +977,6 @@ public class GemBrowserActivity extends Activity {
   showStyledDialog(new android.app.AlertDialog.Builder(this).setTitle("OmniRoute AI settings").setView(scroll).setNegativeButton("Cancel",null).setPositiveButton("Save",(dialog,which)->{
    String id=model.getText().toString().trim();if(!id.isEmpty()){try{OmniSecret.save(this,apiKey.getText().toString().trim());getPreferences(0).edit().putString("omni_model",id).apply();aiConnectionPaused=false;apiFailedReviews.clear();scheduleAutoReview();}catch(Exception e){state.setText("Unable to save OmniRoute key securely");}}
   }));;
- }
- private void showAiDialog(JSONObject bid){
-  LinearLayout layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(dp(16),dp(8),dp(16),dp(8));
-  TextView explanation=new TextView(this);explanation.setText("The app will try to retrieve the public GeM bid document automatically. OmniRoute runs locally in Termux. If GeM does not expose the document, manual import remains available.");layout.addView(explanation);
-  TextView provider=new TextView(this);provider.setText("AI provider: Local OmniRoute • "+omniModel());layout.addView(provider);
-  Button configure=button("AI settings / Test connection");layout.addView(configure);configure.setOnClickListener(v->showAiSettings());
-  EditText scope=new EditText(this);scope.setHint("Tender text loads automatically when a public document is available");scope.setMinLines(5);scope.setMaxLines(12);layout.addView(scope);
-  Button automatic=button("Auto-read available GeM tender PDF");layout.addView(automatic);automatic.setOnClickListener(v->loadPublicPdfInto(bid,scope,automatic));
-  Button importPdf=button("Import tender PDF (no copying)");layout.addView(importPdf);
-  importPdf.setOnClickListener(v->{pendingPdfScope=scope;Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);pick.setType("application/pdf");pick.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(pick,PICK_TENDER_PDF);});
-  EditText publicPdfUrl=new EditText(this);publicPdfUrl.setHint("Optional public GeM PDF URL (https://...)");publicPdfUrl.setSingleLine(true);layout.addView(publicPdfUrl);
-  Button fetchPdf=button("Read public GeM PDF link");layout.addView(fetchPdf);
-  fetchPdf.setOnClickListener(v->{
-   String link=publicPdfUrl.getText().toString().trim();Uri u=Uri.parse(link);String host=u.getHost();
-   if(!"https".equalsIgnoreCase(u.getScheme())||host==null||!(host.equals("gem.gov.in")||host.endsWith(".gem.gov.in"))){publicPdfUrl.setError("Use a public HTTPS GeM document link");return;}
-   fetchPdf.setEnabled(false);scope.setText("Reading public GeM PDF…");
-   new Thread(()->{
-    File file=null;
-    try{
-     URL url=new URL(link);HttpURLConnection conn=(HttpURLConnection)url.openConnection();conn.setConnectTimeout(15000);conn.setReadTimeout(30000);conn.setInstanceFollowRedirects(false);conn.setRequestProperty("Accept","application/pdf");
-     int code=conn.getResponseCode();if(code!=200)throw new IOException("GeM returned HTTP "+code+"; this document may require a session");
-     String mime=conn.getContentType();if(mime==null||!mime.toLowerCase(Locale.ROOT).contains("pdf"))throw new IOException("GeM did not return a PDF");
-     file=File.createTempFile("gem_public_",".pdf",getCacheDir());try(InputStream in=conn.getInputStream();OutputStream out=new FileOutputStream(file)){byte[] buf=new byte[8192];int n;long total=0;while((n=in.read(buf))!=-1){total+=n;if(total>12*1024*1024)throw new IOException("PDF exceeds 12 MB");out.write(buf,0,n);}}conn.disconnect();
-     PdfTenderReader.Result result=PdfTenderReader.read(this,Uri.fromFile(file));String extracted=result.text;
-     runOnUiThread(()->{scope.setTag("auto_pdf_ready");scope.setText(extracted);fetchPdf.setEnabled(true);state.setText("Public PDF extracted: "+result.pages+" pages. Review before analyzing.");});
-    }catch(Exception e){String error=e.getMessage();runOnUiThread(()->{scope.setText("");fetchPdf.setEnabled(true);new android.app.AlertDialog.Builder(this).setTitle("Cannot read public PDF").setMessage(error+"\nUse Import tender PDF if the GeM link requires a session.").setPositiveButton("OK",null).show();});}
-    finally{if(file!=null)file.delete();}
-   }).start();
-  });
-  ScrollView scroll=new ScrollView(this);scroll.addView(layout);
-  android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("AI technical review: "+bid.optString("bidId")).setView(scroll)
-   .setNegativeButton("Cancel",null).setPositiveButton("Analyze",null).create();
-  dialog.setOnShowListener(ignored->dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-    String modelId=omniModel(),document=scope.getText().toString().trim();
-    if(modelId.isEmpty()){showAiSettings();return;}
-    if(document.length()<80){scope.setError("Paste at least 80 characters of actual tender scope");scope.requestFocus();return;}
-
-    dialog.dismiss();
-    state.setText("Analyzing tender scope with local OmniRoute…");
-    android.app.AlertDialog progress=new android.app.AlertDialog.Builder(this).setTitle("Analyzing tender").setMessage("Contacting OmniRoute in Termux. This can take up to a minute.").setCancelable(false).create();progress.show();
-    new Thread(()->{
-     try{
-      String response=requestProviderReview("You review Indian industrial fabrication tenders for ADITYA UDYOG HEATXCHANGER PVT. LTD. Its user-supplied catalogue describes manufacturing, refurbishment and services for shell-and-tube, fin-tube and plate heat exchangers, condensers, turbine/generator/stator/oil/air coolers, LP/HP heaters, air preheaters, U-tube and copper/brass tube bundles, radiators, vaporizers, pressure vessels, storage tanks, reactors, blenders, expansion bellows, FRP cooling towers, and customized retubing, hydrojet cleaning and rubber/FRP lining. The facility catalogue lists plate rolling, tube flaring, MIG/TIG/ARC welding, machining, hydraulic press, NDT and third-party inspection arrangements. Treat these as claimed general capabilities, NOT proof of qualification for a specific tender. Prioritize manufacturing, refurbishment, retubing, tube bundles, heat transfer equipment and plant service work; reject unrelated household appliances, generic spare parts and standalone material supply unless document evidence establishes fabrication scope. Return these clearly labeled concise sections in order: Verdict (Relevant/Unclear/Not relevant); Buyer; Equipment; Quantity; Closing date; Scope; Fabrication fit (Suitable/Possible/Unclear/Not suitable, with reason); Missing specifications (drawings, material grades, dimensions, design pressure, tests and inspection only where not provided); Risks; Recommendation (Quote candidate/Manual review/Reject). Distinguish supply of spare tubes from fabrication of a complete exchanger, tube bundle or retubing. Only use supplied document evidence; mark unknown fields Not provided. Never invent specifications or claim the tender is verified. Distinguish industrial equipment from household appliances.","GeM bid: "+bid.optString("bidId")+"\\nListing title: "+bid.optString("title")+"\\nClosing date from listing: "+bid.optString("deadlineText")+"\\nDocument excerpt:\\n"+document.substring(0,Math.min(document.length(),18000)));
-      runOnUiThread(()->{progress.dismiss();saveAiReview(bid,response,modelId);state.setText("AI review saved for "+bid.optString("bidId"));showSavedReview(bid.optString("bidId"));});
-     }catch(Exception e){runOnUiThread(()->{progress.dismiss();state.setText("AI review failed: "+e.getMessage());new android.app.AlertDialog.Builder(this).setTitle("OmniRoute analysis failed").setMessage(e.getMessage()+"\nCheck Termux server, model availability, and provider limits.").setPositiveButton("OK",null).show();});}
-    }).start();
-   }));
-  scope.addTextChangedListener(new android.text.TextWatcher(){
-   public void beforeTextChanged(CharSequence t,int start,int count,int after){}
-   public void onTextChanged(CharSequence t,int start,int before,int count){}
-   public void afterTextChanged(android.text.Editable t){
-    if("auto_pdf_ready".equals(scope.getTag())&&t.length()>=80){
-     scope.setTag(null);
-     scope.post(()->{if(dialog.isShowing())dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick();});
-    }
-   }
-  });
-  dialog.show();
-  loadPublicPdfInto(bid,scope,automatic);
  }
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
   super.onActivityResult(requestCode,resultCode,data);
@@ -1055,12 +992,13 @@ public class GemBrowserActivity extends Activity {
   }selectedHistoryReportId=null;return;}
   if(requestCode==4209){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null){try{TenderWordExport.writeAll(this,data.getData(),shortlisted.values(),aiReviews);state.setText("Combined shortlist Word report exported.");}catch(Exception e){state.setText("Word export failed: "+e.getMessage());}}return;}
   if(requestCode==SAVE_SHORTLIST_DOCX){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&pendingWordBid!=null){try{TenderWordExport.write(this,data.getData(),pendingWordBid,aiReviews.get(pendingWordBid.optString("bidId")));state.setText("Shortlisted tender exported to Word.");}catch(Exception e){state.setText("Word export failed: "+e.getMessage());}}pendingWordBid=null;return;}
-  if(requestCode!=PICK_TENDER_PDF||resultCode!=RESULT_OK||data==null||data.getData()==null||pendingPdfScope==null)return;
-  EditText target=pendingPdfScope;Uri uri=data.getData();target.setText("Extracting selected PDF…");
-  new Thread(()->{
-   try{PdfTenderReader.Result result=PdfTenderReader.read(this,uri);runOnUiThread(()->{target.setText(result.text);state.setText("Imported "+result.pages+" PDF pages. Review the extracted scope, then tap Analyze.");});}
-   catch(Exception e){runOnUiThread(()->{target.setText("");new android.app.AlertDialog.Builder(this).setTitle("PDF import failed").setMessage(e.getMessage()).setPositiveButton("OK",null).show();});}
-  }).start();
+  if(requestCode!=PICK_TENDER_PDF)return;
+  JSONObject bid=pendingPdfBid;pendingPdfBid=null;
+  if(resultCode!=RESULT_OK||data==null||data.getData()==null||bid==null)return;
+  Uri selected=data.getData();
+  showStyledDialog(new android.app.AlertDialog.Builder(this).setTitle("Review selected PDF")
+    .setMessage("Use this document for "+bid.optString("bidId")+"? Up to 18,000 characters will be sent through your configured OmniRoute model.")
+    .setNegativeButton("Cancel",null).setPositiveButton("Analyze",(d,w)->reviewDocument(bid,selected)));
  }
  private TextView addGlassStat(LinearLayout parent,String label){LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(12),dp(8),dp(12),dp(8));tile.setBackground(glass(dynamicCard(),16));tile.setElevation(0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(80),1);lp.setMargins(dp(5),0,dp(5),0);parent.addView(tile,lp);TextView value=new TextView(this);value.setText("0");value.setTextSize(27);value.setTypeface(null,Typeface.BOLD);value.setTextColor(dynamicText());value.setGravity(Gravity.CENTER);value.setIncludeFontPadding(false);tile.addView(value,new LinearLayout.LayoutParams(-1,-2));TextView caption=new TextView(this);caption.setText(label);caption.setTextSize(12);caption.setTextColor(dynamicMuted());caption.setGravity(Gravity.CENTER);tile.addView(caption,new LinearLayout.LayoutParams(-1,-2));return value;}
  private class ScanRing extends View {
@@ -1138,7 +1076,10 @@ public class GemBrowserActivity extends Activity {
   }
   @Override protected void onDetachedFromWindow(){animate().cancel();setScaleX(1f);setScaleY(1f);super.onDetachedFromWindow();}
  }
- @Override protected void onSaveInstanceState(Bundle out){out.putString("report_session_id",sessionReportId);super.onSaveInstanceState(out);}
+ @Override protected void onSaveInstanceState(Bundle out){out.putString("report_session_id",sessionReportId);out.putString("pending_history",selectedHistoryReportId);
+  if(pendingPdfBid!=null)out.putString("pending_pdf",pendingPdfBid.toString());
+  if(pendingWordBid!=null)out.putString("pending_word",pendingWordBid.toString());
+  super.onSaveInstanceState(out);}
  private long lastBackPressMs=0L;
  @Override public void onBackPressed(){
   // A WebView's internal GeM page history must not intercept exit from the dashboard.
