@@ -23,7 +23,7 @@ public final class TenderWordExport {
  }
  public static void write(Context context,Uri destination,JSONObject bid,JSONObject review)throws Exception{
   String id=bid.optString("bidId","Unknown");
-  String url=bid.optString("url","");
+  String url=documentUrl(bid);
   StringBuilder body=new StringBuilder();
   body.append(para("Shortlisted Tender",true));
   body.append(para("GeM Bid: "+id,false));
@@ -50,6 +50,21 @@ public final class TenderWordExport {
   }
  }
 
+ private static String documentUrl(JSONObject bid){
+  org.json.JSONArray links=bid.optJSONArray("documentLinks");
+  if(links!=null)for(int i=0;i<links.length();i++){
+   String url=links.optString(i);
+   if(validGemUrl(url))return url;
+  }
+  String url=bid.optString("url");
+  return validGemUrl(url)&&!url.contains("/all-bids")?url:"";
+ }
+ private static boolean validGemUrl(String value){
+  try{
+   java.net.URI uri=new java.net.URI(value);String host=uri.getHost();
+   return "https".equalsIgnoreCase(uri.getScheme()) && host!=null && (host.equals("gem.gov.in")||host.endsWith(".gem.gov.in"));
+  }catch(java.net.URISyntaxException e){return false;}
+ }
  private static String combinedXml(java.util.Collection<JSONObject> bids,java.util.Map<String,JSONObject> reviews){
   StringBuilder body=new StringBuilder();
   body.append(para("Tender Radar - Shortlisted Tenders",true));
@@ -61,15 +76,12 @@ public final class TenderWordExport {
    body.append(para((++index)+". "+bid.optString("title","Untitled tender"),true));
    body.append(para("GeM bid: "+id,false));
    body.append(para("Closing: "+bid.optString("deadlineText","Not provided"),false));
-   String url=bid.optString("url","");
-   if(url.isEmpty()){
-    java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)^GEM/20\\\\d{2}/B/(\\\\d+)$").matcher(id);
-    if(m.matches())url="https://bidplus.gem.gov.in/showbidDocument/"+m.group(1);
-   }
+   String url=documentUrl(bid);
    body.append(para("GeM document: "+(url.isEmpty()?"Not available":url),false));
    if(review==null)body.append(para("AI summary: Not yet reviewed.",false));
    else{
     body.append(para("Verdict: "+review.optString("verdict","Needs review")+"; score: "+review.optInt("score",0)+"/100",false));
+    body.append(para("Evidence: "+review.optString("source","Source not recorded"),false));
     for(String line:review.optString("report","").split("\\r?\\n"))body.append(para(line,false));
    }
   }
@@ -84,7 +96,12 @@ public final class TenderWordExport {
   }
  }
  public static void writeAll(java.io.File destination,java.util.Collection<JSONObject> bids,java.util.Map<String,JSONObject> reviews)throws Exception{
-  writeCombined(new java.io.FileOutputStream(destination),bids,reviews);
+  java.nio.file.Path tmp=java.nio.file.Files.createTempFile(destination.getParentFile().toPath(),"tender-", ".tmp");
+  try{
+   writeCombined(java.nio.file.Files.newOutputStream(tmp),bids,reviews);
+   try{java.nio.file.Files.move(tmp,destination.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+   catch(java.nio.file.AtomicMoveNotSupportedException e){java.nio.file.Files.move(tmp,destination.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+  }finally{java.nio.file.Files.deleteIfExists(tmp);}
  }
  public static void writeAll(Context context,Uri destination,java.util.Collection<JSONObject> bids,java.util.Map<String,JSONObject> reviews)throws Exception{
   java.io.OutputStream out=context.getContentResolver().openOutputStream(destination);

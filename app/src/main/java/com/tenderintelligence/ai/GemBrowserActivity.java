@@ -446,10 +446,8 @@ public class GemBrowserActivity extends Activity {
   return folder;
  }
  private java.io.File historyFile(String session){return new java.io.File(reportsFolder(),"Tender_Radar_"+session+".docx");}
- private void openHistoryReport(String session){
-  java.io.File file=historyFile(session);
-  if(!file.exists()){saveHistoryReports();file=historyFile(session);}
-  if(!file.exists()){android.widget.Toast.makeText(this,"Report unavailable",android.widget.Toast.LENGTH_SHORT).show();return;}
+ private void openHistoryReport(String session){queueReport(session,true,null);}
+ private void openReportFile(File file){
   try{
    android.net.Uri uri=androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".fileprovider",file);
    Intent view=new Intent(Intent.ACTION_VIEW);
@@ -469,7 +467,7 @@ public class GemBrowserActivity extends Activity {
    try{rec.put("session","previous_saved");rec.put("savedAt",System.currentTimeMillis());rec.put("bid",new JSONObject(bid.toString()));records.put(rec);changed=true;}catch(Exception ignored){}
   }
   if(changed)getPreferences(0).edit().putString("shortlist_history_v1",records.toString()).apply();
-  saveHistoryReports();
+  if(changed)queueReport("previous_saved",false,null);
  }
  private JSONArray historyRecords(){
   try{return new JSONArray(getPreferences(0).getString("shortlist_history_v1","[]"));}
@@ -482,24 +480,54 @@ public class GemBrowserActivity extends Activity {
    record.put("session",sessionReportId);
    record.put("savedAt",System.currentTimeMillis());
    record.put("bid",new JSONObject(bid.toString()));
-   records.put(record);
+   int index=records.length();
+   for(int i=0;i<records.length();i++){
+    JSONObject existing=records.optJSONObject(i);
+    if(existing==null||!sessionReportId.equals(existing.optString("session")))continue;
+    JSONObject saved=existing.optJSONObject("bid");
+    if(saved!=null&&bid.optString("bidId").equals(saved.optString("bidId"))){index=i;break;}
+   }
+   records.put(index,record);
    getPreferences(0).edit().putString("shortlist_history_v1",records.toString()).apply();
   }catch(Exception e){android.util.Log.e("TenderRadar","Could not store session history",e);}
-  saveHistoryReports();
+  queueReport(sessionReportId,false,null);
  }
- private void saveHistoryReports(){
-  JSONArray records=historyRecords();
-  java.util.LinkedHashMap<String,java.util.ArrayList<JSONObject>> groups=new java.util.LinkedHashMap<>();
-  for(int i=0;i<records.length();i++){
-   JSONObject rec=records.optJSONObject(i);if(rec==null)continue;
-   String key=rec.optString("session");JSONObject bid=rec.optJSONObject("bid");
-   if(key.isEmpty()||bid==null)continue;
-   if(!groups.containsKey(key))groups.put(key,new java.util.ArrayList<>());
-   groups.get(key).add(bid);
-  }
-  for(java.util.Map.Entry<String,java.util.ArrayList<JSONObject>> group:groups.entrySet())
-   try{TenderWordExport.writeAll(historyFile(group.getKey()),group.getValue(),aiReviews);}
-   catch(Exception e){android.util.Log.e("TenderRadar","Session Word history failed",e);}
+ private static final java.util.concurrent.ExecutorService REPORTS=java.util.concurrent.Executors.newSingleThreadExecutor();
+ private void queueReport(String session,boolean open,Uri destination){
+  android.content.SharedPreferences preferences=getPreferences(0);
+  REPORTS.execute(()->{
+   try{
+    ArrayList<JSONObject> bids=new ArrayList<>();
+    JSONArray data=new JSONArray(preferences.getString(session==null?"shortlisted_tenders":"shortlist_history_v1","[]"));
+    for(int i=0;i<data.length();i++){
+     JSONObject record=data.optJSONObject(i);if(record==null)continue;
+     if(session==null)bids.add(record);
+     else if(session.equals(record.optString("session"))&&record.optJSONObject("bid")!=null)bids.add(record.getJSONObject("bid"));
+    }
+    File file=session==null?new File(reportsFolder(),"Tender_Radar_Shortlisted.docx"):historyFile(session);
+    if(bids.isEmpty()){
+     if(file.exists()&&!file.delete())android.util.Log.w("TenderRadar","Could not clear empty report");
+     return;
+    }
+    Map<String,JSONObject> reviews=new HashMap<>();
+    JSONArray stored=new JSONArray(preferences.getString("gem_ai_reviews","[]"));
+    for(int i=0;i<stored.length();i++){JSONObject review=stored.optJSONObject(i);if(review!=null)reviews.put(review.optString("bidId"),review);}
+    for(JSONObject bid:bids){
+     String id=bid.optString("bidId");String updated=preferences.getString("review:"+id,null);
+     if(updated!=null)reviews.put(id,new JSONObject(updated));
+    }
+    TenderWordExport.writeAll(file,bids,reviews);
+    if(destination!=null){
+     try(OutputStream out=getContentResolver().openOutputStream(destination,"wt")){
+      if(out==null)throw new IOException("Cannot open selected destination");java.nio.file.Files.copy(file.toPath(),out);
+     }
+    }
+    if(open||destination!=null)runOnUiThread(()->{if(isDestroyed())return;if(open)openReportFile(file);else state.setText("Word report exported.");});
+   }catch(Exception error){
+    android.util.Log.e("TenderRadar","Word report failed",error);
+    runOnUiThread(()->{if(!isDestroyed())state.setText("Word report failed: "+error.getMessage());});
+   }
+  });
  }
  private void exportHistoryReport(String session){
   selectedHistoryReportId=session;
@@ -537,7 +565,7 @@ public class GemBrowserActivity extends Activity {
  private void persistShortlist(){
   JSONArray a=new JSONArray();for(JSONObject j:shortlisted.values())a.put(j);
   getPreferences(0).edit().putString("shortlisted_tenders",a.toString()).apply();
-  saveShortlistWordAutomatically();saveHistoryReports();
+  queueReport(null,false,null);
  }
  private void shortlistTender(JSONObject bid){
   String id=bid.optString("bidId");
@@ -547,17 +575,7 @@ public class GemBrowserActivity extends Activity {
   renderDashboard();updateCollectedCount();scheduleAutoReview();
   android.widget.Toast.makeText(this,"Saved to Tender management",android.widget.Toast.LENGTH_SHORT).show();
  }
- private java.io.File shortlistWordFile(){return new java.io.File(getFilesDir(),"Tender_Radar_Shortlisted.docx");}
- private void saveShortlistWordAutomatically(){
-  if(shortlisted.isEmpty())return;
-  try{TenderWordExport.writeAll(shortlistWordFile(),shortlisted.values(),aiReviews);}
-  catch(Exception e){android.util.Log.e("TenderRadar","Cannot save shortlist report",e);}
- }
- private void openSavedShortlistWord(){
-  java.io.File file=shortlistWordFile();
-  if(!file.exists()){android.widget.Toast.makeText(this,"No saved Word report yet",android.widget.Toast.LENGTH_SHORT).show();return;}
-  exportAllShortlistedWord();
- }
+ private void openSavedShortlistWord(){queueReport(null,true,null);}
  private void exportAllShortlistedWord(){
   if(shortlisted.isEmpty())return;
   Intent intent=new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -879,6 +897,11 @@ public class GemBrowserActivity extends Activity {
  }
  private void restoreAiReviews(){
   try{JSONArray a=new JSONArray(getPreferences(0).getString("gem_ai_reviews","[]"));for(int i=0;i<a.length();i++){JSONObject j=a.optJSONObject(i);if(j!=null&&!j.optString("bidId").isEmpty())aiReviews.put(j.optString("bidId"),j);}}catch(Exception ignored){}
+  for(Map.Entry<String,?> entry:getPreferences(0).getAll().entrySet()){
+   if(entry.getKey().startsWith("review:")&&entry.getValue() instanceof String)try{
+    JSONObject review=new JSONObject((String)entry.getValue());aiReviews.put(review.getString("bidId"),review);
+   }catch(JSONException e){android.util.Log.w("TenderRadar","Unreadable saved assessment",e);}
+  }
  }
  private void saveAiReview(JSONObject bid,String response,String modelId,String evidenceType,String hash,String excerpt){
   String verdict="Needs review";
@@ -888,7 +911,7 @@ public class GemBrowserActivity extends Activity {
   String lowerReport=response.toLowerCase(Locale.ROOT);
   String priority=verdict.equals("Not relevant")?"Low":verdict.equals("Relevant")&&lowerReport.contains("fabrication fit:")&&!lowerReport.contains("fabrication fit: unclear")&&!lowerReport.contains("fabrication fit: not suitable")?"Review for quotation":"Needs review";
   try{JSONObject j=new JSONObject().put("bidId",bid.optString("bidId")).put("verdict",verdict).put("score",score).put("priority",priority).put("report",response).put("model",modelId).put("reviewedAt",System.currentTimeMillis()).put("source",evidenceType).put("documentSha256",hash).put("submittedExcerpt",excerpt).put("evidenceVerified",false);aiReviews.put(bid.optString("bidId"),j);
-   JSONArray a=new JSONArray();for(JSONObject item:aiReviews.values())a.put(item);getPreferences(0).edit().putString("gem_ai_reviews",a.toString()).apply();
+   getPreferences(0).edit().putString("review:"+bid.optString("bidId"),j.toString()).apply();
   }catch(Exception e){state.setText("Assessment displayed but could not be saved");}
  }
  private void showSavedReview(String id){
@@ -980,18 +1003,23 @@ public class GemBrowserActivity extends Activity {
  }
  @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
   super.onActivityResult(requestCode,resultCode,data);
-  if(requestCode==4210){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&selectedHistoryReportId!=null){
-   try{
-    java.io.File file=historyFile(selectedHistoryReportId);
-    try(java.io.InputStream in=new java.io.FileInputStream(file);java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){
-     if(out==null)throw new java.io.IOException("Destination unavailable");
-     byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
+  if(requestCode==4210||requestCode==4209||requestCode==SAVE_SHORTLIST_DOCX){
+   Uri target=resultCode==RESULT_OK&&data!=null?data.getData():null;
+   if(requestCode==4210){
+    if(target!=null&&selectedHistoryReportId!=null)queueReport(selectedHistoryReportId,false,target);
+    selectedHistoryReportId=null;
+   }else if(requestCode==4209){if(target!=null)queueReport(null,false,target);}
+   else{
+    JSONObject bid=pendingWordBid;pendingWordBid=null;
+    if(target!=null&&bid!=null){
+     JSONObject review=aiReviews.get(bid.optString("bidId"));
+     REPORTS.execute(()->{try{
+      TenderWordExport.write(this,target,bid,review);runOnUiThread(()->{if(!isDestroyed())state.setText("Tender exported to Word.");});
+     }catch(Exception e){runOnUiThread(()->{if(!isDestroyed())state.setText("Word export failed: "+e.getMessage());});}});
     }
-    state.setText("Session Word report exported.");
-   }catch(Exception e){state.setText("Session export failed: "+e.getMessage());}
-  }selectedHistoryReportId=null;return;}
-  if(requestCode==4209){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null){try{TenderWordExport.writeAll(this,data.getData(),shortlisted.values(),aiReviews);state.setText("Combined shortlist Word report exported.");}catch(Exception e){state.setText("Word export failed: "+e.getMessage());}}return;}
-  if(requestCode==SAVE_SHORTLIST_DOCX){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&pendingWordBid!=null){try{TenderWordExport.write(this,data.getData(),pendingWordBid,aiReviews.get(pendingWordBid.optString("bidId")));state.setText("Shortlisted tender exported to Word.");}catch(Exception e){state.setText("Word export failed: "+e.getMessage());}}pendingWordBid=null;return;}
+   }
+   return;
+  }
   if(requestCode!=PICK_TENDER_PDF)return;
   JSONObject bid=pendingPdfBid;pendingPdfBid=null;
   if(resultCode!=RESULT_OK||data==null||data.getData()==null||bid==null)return;
