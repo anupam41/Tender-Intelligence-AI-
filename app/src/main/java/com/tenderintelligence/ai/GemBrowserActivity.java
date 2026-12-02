@@ -19,7 +19,14 @@ import java.nio.charset.StandardCharsets;
 /** User-driven browser for public GeM bid listings. Does not scrape or bypass access controls. */
 public class GemBrowserActivity extends Activity {
  private WebView browser;
- private ScrollView dashboard;
+ private ListView dashboard;
+ private final BidAdapter bidAdapter=new BidAdapter();
+ private final LinkedHashMap<String,JSONObject> matchesById=new LinkedHashMap<>();
+ private final HashMap<String,Date> deadlines=new HashMap<>();
+ private final Map<String,Long> stableIds=new HashMap<>();
+ private long nextRowId;
+ private boolean renderPending;
+ private final Runnable refreshAtDeadline=this::renderDashboard;
  private LinearLayout dashboardList;
  private boolean showingDashboard=false;
  private int tenderSortMode=0; // 0 relevance, 1 closing soon, 2 highest AI score
@@ -156,8 +163,8 @@ public class GemBrowserActivity extends Activity {
   state=new TextView(this);state.setTextColor(Color.rgb(102,119,121));state.setText("Opening GeM…");state.setPadding(dp(24),dp(4),dp(24),dp(10));state.setTextSize(12);page.addView(state);
   FrameLayout contentLayer=new FrameLayout(this);page.addView(contentLayer,new LinearLayout.LayoutParams(-1,0,1));
   browser=new WebView(this);contentLayer.addView(browser,new FrameLayout.LayoutParams(-1,-1));
-  dashboard=new ScrollView(this);dashboard.setFillViewport(true);dashboard.setVisibility(View.VISIBLE);showingDashboard=true;dashboard.setBackgroundColor(dynamicSurface());contentLayer.addView(dashboard,new FrameLayout.LayoutParams(-1,-1));
-  dashboardList=new LinearLayout(this);dashboardList.setOrientation(1);dashboardList.setPadding(dp(20),dp(8),dp(20),dp(24));dashboardList.setBackgroundColor(dynamicSurface());dashboard.addView(dashboardList);
+  dashboard=new ListView(this);dashboard.setDivider(null);dashboard.setItemsCanFocus(true);dashboard.setPadding(dp(20),0,dp(20),dp(8));dashboard.setVisibility(View.VISIBLE);showingDashboard=true;dashboard.setBackgroundColor(dynamicSurface());contentLayer.addView(dashboard,new FrameLayout.LayoutParams(-1,-1));
+  dashboardList=new LinearLayout(this);dashboardList.setOrientation(1);dashboardList.setPadding(0,dp(8),0,dp(8));dashboardList.setBackgroundColor(dynamicSurface());dashboard.addHeaderView(dashboardList,null,false);dashboard.setAdapter(bidAdapter);
   heroContent=new LinearLayout(this);heroContent.setOrientation(1);dashboardList.addView(heroContent);
   // Keep title, subtitle and compact settings gear together in the top header.
   // Previously these were detached and stacked as three giant dashboard rows.
@@ -214,9 +221,18 @@ public class GemBrowserActivity extends Activity {
    @Override public void onReceivedError(WebView view,WebResourceRequest req,WebResourceError error){if(req.isForMainFrame())state.setText("Unable to load GeM in WebView. Try opening in your browser.");}
   });
   browser.setDownloadListener((url,userAgent,disposition,mime,length)->{Uri uri=Uri.parse(url);if(safe(uri))startActivity(new Intent(Intent.ACTION_VIEW,uri));else state.setText("Download blocked: external URL");});
-  browser.loadUrl(GEM);renderDashboard();scheduleAutoReview();
+  renderDashboard();scheduleAutoReview();
  }
- private void updateCollectedCount(){int matches=0;for(JSONObject j:collected.values())if(relevantTitle(j.optString("title")))matches++;if(bidTotalValue!=null)bidTotalValue.setText(String.valueOf(collected.size()));if(matchTotalValue!=null)matchTotalValue.setText(String.valueOf(matches));if(collectedCount!=null)collectedCount.setText(matches+" matching tenders • "+collected.size()+" bids collected");}
+ private void updateCollectedCount(){
+  int count=0;Date now=new Date();
+  for(String id:matchesById.keySet()){
+   Date due=deadlines.get(id);
+   if(!shortlisted.containsKey(id)&&due!=null&&due.after(now))count++;
+  }
+  if(bidTotalValue!=null)bidTotalValue.setText(String.valueOf(collected.size()));
+  if(matchTotalValue!=null)matchTotalValue.setText(String.valueOf(count));
+  if(collectedCount!=null)collectedCount.setText(count+" open matching tenders • "+collected.size()+" bids collected");
+ }
  private void refreshScan(){
   if(!screenVisible)return;
   if(readingScan){scanDirty=true;return;}
@@ -229,10 +245,14 @@ public class GemBrowserActivity extends Activity {
      readingScan=false;if(!screenVisible||isDestroyed())return;
      ScanStore.State progress=snap.state;
      boolean fresh=!progress.session.equals(scanSession);
-     if(fresh)collected.clear();
+     if(fresh){collected.clear();matchesById.clear();deadlines.clear();stableIds.clear();failedAutoReviews.clear();apiFailedReviews.clear();}
      boolean shortlistChanged=false;
      for(JSONObject bid:snap.changes){
       String id=bid.optString("bidId");collected.put(id,bid);
+      if(relevantTitle(bid.optString("title"))){
+       matchesById.put(id,bid);deadlines.put(id,parsedDeadline(bid.optString("deadlineText")));
+       if(!stableIds.containsKey(id))stableIds.put(id,++nextRowId);
+      }else{matchesById.remove(id);deadlines.remove(id);}
       JSONObject saved=shortlisted.get(id);
       try{if(saved!=null)shortlistChanged|=BidFields.merge(saved,bid);}catch(JSONException e){android.util.Log.w("TenderRadar","Could not update saved bid",e);}
      }
@@ -253,7 +273,7 @@ public class GemBrowserActivity extends Activity {
  }
  @Override protected void onStart(){
   super.onStart();screenVisible=true;
-  ScanStore.observers.add(scanObserver);refreshScan();
+  ScanStore.observers.add(scanObserver);refreshScan();renderDashboard();scheduleAutoReview();
  }
  @Override protected void onStop(){screenVisible=false;ScanStore.observers.remove(scanObserver);super.onStop();}
  @Override protected void onDestroy(){autoHandler.removeCallbacksAndMessages(null);if(browser!=null){browser.destroy();browser=null;}super.onDestroy();}
@@ -303,11 +323,11 @@ public class GemBrowserActivity extends Activity {
  private boolean autoReviewActive=false;
  private String currentReviewId="";
  private final Runnable autoReviewTask=()->{
-  if(autoReviewActive||aiConnectionPaused||!showingDashboard)return;
-  for(JSONObject bid:collected.values()){
+  if(!screenVisible||autoReviewActive||aiConnectionPaused||!showingDashboard)return;
+  for(JSONObject bid:matchesById.values()){
    String id=bid.optString("bidId");
-   if(shortlisted.containsKey(id)||!relevantTitle(bid.optString("title"))||aiReviews.containsKey(id)||analyzingBids.contains(id)||failedAutoReviews.contains(id)||apiFailedReviews.contains(id))continue;
-   Date due=parsedDeadline(bid.optString("deadlineText"));
+   if(shortlisted.containsKey(id)||aiReviews.containsKey(id)||analyzingBids.contains(id)||failedAutoReviews.contains(id)||apiFailedReviews.contains(id))continue;
+   Date due=deadlines.get(id);
    if(due==null||!due.after(new Date()))continue;
    autoReviewActive=true;currentReviewId=id;analyzeInline(bid);return;
   }
@@ -687,33 +707,51 @@ public class GemBrowserActivity extends Activity {
   dialog.setOnShowListener(v->styleDialog(dialog));dialog.show();styleDialog(dialog);
  }
  private void renderDashboard(){
-  if(dashboardList==null)return;
+  if(!screenVisible||!showingDashboard||dashboardList==null||renderPending)return;
+  renderPending=true;
+  autoHandler.post(()->{renderPending=false;if(screenVisible&&showingDashboard&&!isDestroyed())drawResults();});
+ }
+ private String headerState="";
+ private void drawResults(){
+  ArrayList<JSONObject> open=new ArrayList<>(),unknown=new ArrayList<>();
+  int expired=0,analyzed=0,waiting=0;
+  Date now=new Date();long nextExpiry=Long.MAX_VALUE;
+  HashMap<String,Integer> scores=new HashMap<>();
+  for(JSONObject bid:matchesById.values()){
+   String id=bid.optString("bidId");if(shortlisted.containsKey(id))continue;
+   Date due=deadlines.get(id);
+   if(due==null){unknown.add(bid);continue;}
+   if(!due.after(now)){expired++;continue;}
+   nextExpiry=Math.min(nextExpiry,due.getTime());
+   open.add(bid);
+   scores.put(id,qualificationScore(bid));
+   if(aiReviews.containsKey(id))analyzed++;
+   else if(!analyzingBids.contains(id)&&!failedAutoReviews.contains(id)&&!apiFailedReviews.contains(id))waiting++;
+  }
+  autoHandler.removeCallbacks(refreshAtDeadline);
+  if(nextExpiry!=Long.MAX_VALUE)autoHandler.postDelayed(refreshAtDeadline,Math.max(1,nextExpiry-System.currentTimeMillis()+1));
+  open.sort((left,right)->{
+   String a=left.optString("bidId"),b=right.optString("bidId");
+   if(tenderSortMode==2){
+    JSONObject ar=aiReviews.get(a),br=aiReviews.get(b);
+    int order=Integer.compare(br==null?-1:br.optInt("score"),ar==null?-1:ar.optInt("score"));
+    if(order!=0)return order;
+   }
+   if(tenderSortMode!=1){int order=Integer.compare(scores.get(b),scores.get(a));if(order!=0)return order;}
+   int order=deadlines.get(a).compareTo(deadlines.get(b));return order!=0?order:a.compareTo(b);
+  });
+  bidAdapter.update(open);
+  unknownDates=unknown;
+  updateCollectedCount();
+  managementHeaderButton.setText(String.valueOf(shortlisted.size()));
+  managementHeaderButton.setContentDescription("Tender management, "+shortlisted.size()+" saved");
+  String key=Arrays.asList(open.size(),unknown.size(),expired,analyzed,waiting,analyzingBids.size(),tenderSortMode).toString();
+  if(key.equals(headerState))return;
+  headerState=key;
   while(dashboardList.getChildCount()>1)dashboardList.removeViewAt(1);
   int white=dynamicText(),muted=dynamicMuted(),teal=dynamicPrimary();
-  if(managementHeaderButton!=null){managementHeaderButton.setText(String.valueOf(shortlisted.size()));managementHeaderButton.setContentDescription("Tender management, "+shortlisted.size()+" saved");}
   LinearLayout resultsToolbar=new LinearLayout(this);resultsToolbar.setOrientation(0);resultsToolbar.setGravity(Gravity.CENTER_VERTICAL);dashboardList.addView(resultsToolbar,new LinearLayout.LayoutParams(-1,dp(48)));
   TextView resultsHeading=dashText("Matching tenders",22,white);resultsHeading.setTypeface(null,Typeface.BOLD);resultsToolbar.addView(resultsHeading,new LinearLayout.LayoutParams(0,-2,1));
-  ArrayList<JSONObject> open=new ArrayList<>();int expired=0,missing=0,analyzed=0;
-  Date now=new Date();
-  for(JSONObject j:collected.values()){
-   if(shortlisted.containsKey(j.optString("bidId"))||!relevantTitle(j.optString("title")))continue;
-   Date due=parsedDeadline(j.optString("deadlineText"));
-   if(due==null){missing++;continue;}
-   if(!due.after(now)){expired++;continue;}
-   open.add(j);if(aiReviews.containsKey(j.optString("bidId")))analyzed++;
-  }
-  Collections.sort(open,(a,b)->{
-   Date ad=parsedDeadline(a.optString("deadlineText")),bd=parsedDeadline(b.optString("deadlineText"));
-   int deadlineOrder=ad==null||bd==null?0:ad.compareTo(bd);
-   if(tenderSortMode==1)return deadlineOrder;
-   if(tenderSortMode==2){
-    JSONObject ar=aiReviews.get(a.optString("bidId")),br=aiReviews.get(b.optString("bidId"));
-    if(ar!=null&&br==null)return -1;if(ar==null&&br!=null)return 1;
-    if(ar!=null&&br!=null){int aiOrder=Integer.compare(br.optInt("score",0),ar.optInt("score",0));if(aiOrder!=0)return aiOrder;}
-   }
-   int byScore=Integer.compare(qualificationScore(b),qualificationScore(a));
-   return byScore!=0?byScore:deadlineOrder;
-  });
   String[] sortLabels={"Relevance","Closing soon","AI score"};
   Button sort=button("Sort: "+sortLabels[tenderSortMode]+"  ▾");sort.setTextSize(13);sort.setTextColor(uiAccent());sort.setBackgroundColor(Color.TRANSPARENT);sort.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
   LinearLayout.LayoutParams sortLp=new LinearLayout.LayoutParams(-2,dp(40));sortLp.setMargins(dp(8),0,0,0);resultsToolbar.addView(sort,sortLp);
@@ -724,59 +762,71 @@ public class GemBrowserActivity extends Activity {
   LinearLayout metricsBottom=new LinearLayout(this);metricsBottom.setOrientation(0);
   LinearLayout.LayoutParams bottomLp=new LinearLayout.LayoutParams(-1,-2);bottomLp.setMargins(0,dp(8),0,dp(8));metricsGrid.addView(metricsBottom,bottomLp);
   addMetric(metricsBottom,String.valueOf(analyzingBids.size()),"Analyzing",teal);
-  addMetric(metricsBottom,String.valueOf(Math.max(0,open.size()-analyzed-analyzingBids.size()-failedAutoReviews.size()-apiFailedReviews.size())),"Waiting",teal);
-  TextView caution=dashText(expired+" expired hidden • "+missing+" missing dates hidden\nAI scores are indicative; verify GeM documents and deadlines.",12,muted);caution.setPadding(0,dp(4),0,dp(12));dashboardList.addView(caution);
-
-  if(open.isEmpty())dashboardList.addView(dashText("No open matching tenders found. Run a GeM search and collect results.",15,white));
-  for(JSONObject bid:open){
-   String id=bid.optString("bidId"),title=bid.optString("title"),due=bid.optString("deadlineText");
-   JSONObject ai=aiReviews.get(id);
-   LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(18),dp(17),dp(18),dp(18));
-   android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-   bg.setColor(dynamicCard());bg.setCornerRadius(dp(24));card.setBackground(bg);card.setElevation(0);
-   LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,dp(9),0,dp(12));dashboardList.addView(card,cp);
-   TextView cardTitle=dashText(title,18,white);cardTitle.setTypeface(null,Typeface.BOLD);cardTitle.setMaxLines(3);cardTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);cardTitle.setPadding(dp(2),dp(3),dp(2),dp(5));card.addView(cardTitle);
-   cardTitle.setOnClickListener(v->showTenderDetails(bid));
-   TextView bidId=dashText(id+"  •  "+workCategory(title),12,teal);bidId.setPadding(dp(2),dp(4),dp(2),dp(4));card.addView(bidId);
-   boolean isAnalyzing=ai==null&&analyzingBids.contains(id);
-   boolean isConnectionError=ai==null&&apiFailedReviews.contains(id);
-   boolean isDocumentError=ai==null&&failedAutoReviews.contains(id);
-   boolean isReviewed=ai!=null;
-   String status=isReviewed?"Reviewed • "+ai.optString("verdict","Needs review")+" • "+ai.optInt("score",0)+"/100":
-    isAnalyzing?"Analyzing technical documents":isConnectionError?"AI connection failed • Retry":
-    isDocumentError?"Document unavailable • Manual review":"Waiting for AI review";
-   int statusColor=isReviewed?dynamicPrimary():
-    isAnalyzing?dynamicPrimary():
-    (isConnectionError||isDocumentError)?themeColor(0xff9b4b13,0xffffc58a):themeColor(0xff526b75,0xffb4c7ce);
-   int statusSurface=isReviewed?dynamicTonal():
-    isAnalyzing?dynamicTonal():
-    (isConnectionError||isDocumentError)?themeColor(0xffffeddb,0xff4c3223):themeColor(0xffeaf0f1,0xff26363e);
-   TextView closing=dashText("Closes "+due,13,muted);closing.setPadding(dp(2),dp(4),dp(2),dp(5));card.addView(closing);
-   LinearLayout statusRow=new LinearLayout(this);statusRow.setOrientation(0);statusRow.setGravity(Gravity.CENTER_VERTICAL);
-   statusRow.setPadding(dp(10),dp(6),dp(10),dp(6));statusRow.setBackground(flatShape(statusSurface,12));
-   LinearLayout.LayoutParams statusLp=new LinearLayout.LayoutParams(-1,-2);statusLp.setMargins(0,dp(2),0,dp(8));card.addView(statusRow,statusLp);
-   if(isAnalyzing){
-    ProgressBar spinner=new ProgressBar(this);spinner.setIndeterminate(true);spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(statusColor));
-    LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(dp(16),dp(16));sp.setMargins(0,0,dp(8),0);statusRow.addView(spinner,sp);
-   }else{
-    TextView marker=dashText(isReviewed?"✓":(isConnectionError||isDocumentError)?"!":"○",14,statusColor);
-    marker.setTypeface(null,Typeface.BOLD);
-    LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(-2,-2);mp.setMargins(0,0,dp(8),0);statusRow.addView(marker,mp);
+  addMetric(metricsBottom,String.valueOf(Math.max(0,waiting)),"Waiting",teal);
+  if(expired>0)dashboardList.addView(dashText(expired+" closed tenders",12,muted));
+  if(!unknown.isEmpty()){
+   Button dates=button("Check closing dates ("+unknown.size()+")");dashboardList.addView(dates);
+   dates.setOnClickListener(v->{
+    ArrayList<JSONObject> bids=new ArrayList<>(unknownDates);String[] labels=new String[bids.size()];
+    for(int i=0;i<bids.size();i++)labels[i]=bids.get(i).optString("title")+" • "+bids.get(i).optString("bidId");
+    showStyledDialog(new android.app.AlertDialog.Builder(this).setTitle("Closing date needs checking")
+      .setItems(labels,(dialog,i)->showTenderDetails(bids.get(i))).setNegativeButton("Close",null));
+   });
+  }
+  if(open.isEmpty())dashboardList.addView(dashText("No open matching tenders yet.",15,white));
+ }
+ private List<JSONObject> unknownDates=Collections.emptyList();
+ private final class BidAdapter extends BaseAdapter {
+  private List<JSONObject> rows=Collections.emptyList();
+  void update(List<JSONObject> next){
+   boolean changed=!rows.equals(next);
+   rows=next;
+   if(changed){notifyDataSetChanged();return;}
+   for(int i=0;i<dashboard.getChildCount();i++){
+    View child=dashboard.getChildAt(i);
+    if(child instanceof BidCard){BidCard card=(BidCard)child;if(card.bid!=null)card.bind(card.bid);}
    }
-   TextView statusText=dashText(status,12,statusColor);statusText.setTypeface(null,Typeface.BOLD);statusRow.addView(statusText,new LinearLayout.LayoutParams(0,-2,1));
-   // ColorOS-style grouped actions: flat rows, subtle dividers, one accent.
-   LinearLayout actions=new LinearLayout(this);actions.setOrientation(1);card.addView(actions);
-   Button details=button("Tender details  ›");details.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
-   details.setTextColor(dynamicText());details.setBackgroundColor(Color.TRANSPARENT);details.setPadding(dp(12),0,dp(12),0);
-   actions.addView(details,new LinearLayout.LayoutParams(-1,dp(46)));details.setOnClickListener(v->showTenderDetails(bid));
-   View divider1=new View(this);divider1.setBackgroundColor(themeColor(0xffe9e9eb,0xff45414b));actions.addView(divider1,new LinearLayout.LayoutParams(-1,dp(1)));
-   Button openBid=button("GeM document  ↗");openBid.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
-   openBid.setTextColor(dynamicText());openBid.setBackgroundColor(Color.TRANSPARENT);openBid.setPadding(dp(12),0,dp(12),0);
-   actions.addView(openBid,new LinearLayout.LayoutParams(-1,dp(46)));openBid.setOnClickListener(v->openBidPdf(bid));
-   View divider2=new View(this);divider2.setBackgroundColor(themeColor(0xffe9e9eb,0xff45414b));actions.addView(divider2,new LinearLayout.LayoutParams(-1,dp(1)));
-   Button shortlist=button("＋  Add to shortlist");shortlist.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
-   shortlist.setTextColor(dynamicPrimary());shortlist.setBackgroundColor(Color.TRANSPARENT);shortlist.setPadding(dp(12),0,dp(12),0);
-   actions.addView(shortlist,new LinearLayout.LayoutParams(-1,dp(46)));shortlist.setOnClickListener(v->shortlistTender(bid));
+  }
+  public int getCount(){return rows.size();}
+  public JSONObject getItem(int index){return rows.get(index);}
+  public boolean hasStableIds(){return true;}
+  public long getItemId(int index){return stableIds.getOrDefault(getItem(index).optString("bidId"),-1L);}
+  public View getView(int index,View recycled,ViewGroup parent){
+   BidCard card=recycled instanceof BidCard?(BidCard)recycled:new BidCard();card.bind(getItem(index));return card;
+  }
+ }
+ private final class BidCard extends LinearLayout {
+  JSONObject bid;
+  final TextView title,meta,closing,status;
+  String previous="";
+  BidCard(){
+   super(GemBrowserActivity.this);setOrientation(VERTICAL);setPadding(0,dp(6),0,dp(6));
+   LinearLayout panel=new LinearLayout(GemBrowserActivity.this);panel.setOrientation(VERTICAL);
+   panel.setPadding(dp(18),dp(16),dp(18),dp(12));panel.setBackground(flatShape(dynamicCard(),24));addView(panel);
+   title=dashText("",18,dynamicText());title.setTypeface(null,Typeface.BOLD);title.setMaxLines(3);
+   title.setEllipsize(android.text.TextUtils.TruncateAt.END);panel.addView(title);
+   title.setOnClickListener(v->showTenderDetails(bid));
+   meta=dashText("",12,uiAccent());panel.addView(meta);closing=dashText("",13,uiMuted());panel.addView(closing);
+   status=dashText("",13,uiText());panel.addView(status);
+   action(panel,"Tender details  ›",v->showTenderDetails(bid));
+   action(panel,"GeM document  ↗",v->openBidPdf(bid));
+   action(panel,"＋  Add to shortlist",v->shortlistTender(bid));
+  }
+  private void action(LinearLayout panel,String label,View.OnClickListener listener){
+   View divider=new View(GemBrowserActivity.this);divider.setBackgroundColor(themeColor(0xffe9e9eb,0xff45414b));panel.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
+   Button action=button(label);action.setBackgroundColor(Color.TRANSPARENT);action.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+   panel.addView(action,new LinearLayout.LayoutParams(-1,dp(46)));action.setOnClickListener(listener);
+  }
+  void bind(JSONObject item){
+   String id=item.optString("bidId");JSONObject review=aiReviews.get(id);
+   boolean failed=apiFailedReviews.contains(id)||failedAutoReviews.contains(id);
+   String label=review!=null?"Reviewed • "+review.optString("verdict")+" • "+review.optInt("score")+"/100":
+     analyzingBids.contains(id)?"Analyzing technical documents":apiFailedReviews.contains(id)?"AI connection failed • Retry":
+     failed?"Document unavailable • Manual review":"Waiting for AI review";
+   if(bid==item && previous.equals(label))return;
+   bid=item;previous=label;title.setText(bid.optString("title"));meta.setText(id+"  •  "+workCategory(bid.optString("title")));
+   closing.setText("Closes "+bid.optString("deadlineText"));status.setText(label);
+   status.setBackground(flatShape(failed?themeColor(0xffffeddb,0xff4c3223):dynamicTonal(),12));
   }
  }
  private void openBidPdf(JSONObject bid){
