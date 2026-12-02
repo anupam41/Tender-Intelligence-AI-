@@ -85,9 +85,9 @@ public class GemBrowserActivity extends Activity {
   }
   if(sessionReportId==null)sessionReportId=newSessionReportId();
   getWindow().setStatusBarColor(themeColor(0xfff4faf7,0xff0a121a));getWindow().setNavigationBarColor(themeColor(0xfff4faf7,0xff0a121a));getWindow().getDecorView().setSystemUiVisibility(darkMode()?0:View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-  LinearLayout page=new LinearLayout(this);page.setOrientation(1);page.setBackgroundColor(dynamicSurface());setContentView(page);page.setOnApplyWindowInsetsListener((v,insets)->{int top=android.os.Build.VERSION.SDK_INT>=30?insets.getInsets(android.view.WindowInsets.Type.statusBars()).top:insets.getSystemWindowInsetTop();v.setPadding(0,top,0,0);return insets;});
-  LinearLayout header=new LinearLayout(this);header.setOrientation(0);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(20),dp(16),dp(20),dp(14));header.setBackground(flatShape(dynamicCard(),24));LinearLayout.LayoutParams headerLp=new LinearLayout.LayoutParams(-1,-2);headerLp.setMargins(dp(12),dp(8),dp(12),0);page.addView(header,headerLp);
-  LinearLayout brand=new LinearLayout(this);brand.setOrientation(1);header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
+  LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setBackgroundColor(dynamicSurface());setContentView(page);page.setOnApplyWindowInsetsListener((v,insets)->{int top=android.os.Build.VERSION.SDK_INT>=30?insets.getInsets(android.view.WindowInsets.Type.statusBars()).top:insets.getSystemWindowInsetTop();v.setPadding(0,top,0,0);return insets;});
+  LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.HORIZONTAL);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(20),dp(16),dp(20),dp(14));header.setBackground(flatShape(dynamicCard(),24));LinearLayout.LayoutParams headerLp=new LinearLayout.LayoutParams(-1,-2);headerLp.setMargins(dp(12),dp(8),dp(12),0);page.addView(header,headerLp);
+  LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.VERTICAL);header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
   TextView heading=new TextView(this);heading.setText("Tender Radar");heading.setTextSize(27);heading.setTypeface(null,Typeface.BOLD);heading.setTextColor(dynamicText());brand.addView(heading);
   TextView note=new TextView(this);note.setText("Your industrial tender workspace");note.setTextSize(13);note.setTextColor(dynamicMuted());brand.addView(note);
   managementHeaderButton=button("▣ "+shortlisted.size());managementHeaderButton.setContentDescription("Tender management, "+shortlisted.size()+" saved");managementHeaderButton.setTextSize(14);managementHeaderButton.setTextColor(dynamicPrimary());managementHeaderButton.setBackground(flatShape(dynamicTonal(),14));LinearLayout.LayoutParams manageHeaderLp=new LinearLayout.LayoutParams(dp(72),dp(48));manageHeaderLp.setMargins(dp(8),0,0,0);header.addView(managementHeaderButton,manageHeaderLp);managementHeaderButton.setOnClickListener(v->showShortlist());
@@ -170,18 +170,18 @@ public class GemBrowserActivity extends Activity {
   FrameLayout contentLayer=new FrameLayout(this);page.addView(contentLayer,new LinearLayout.LayoutParams(-1,0,1));
   browser=new WebView(this);contentLayer.addView(browser,new FrameLayout.LayoutParams(-1,-1));
   dashboard=new ListView(this);dashboard.setDivider(null);dashboard.setItemsCanFocus(true);dashboard.setPadding(dp(20),0,dp(20),dp(8));dashboard.setVisibility(View.VISIBLE);showingDashboard=true;dashboard.setBackgroundColor(dynamicSurface());contentLayer.addView(dashboard,new FrameLayout.LayoutParams(-1,-1));
-  dashboardList=new LinearLayout(this);dashboardList.setOrientation(1);dashboardList.setPadding(0,dp(8),0,dp(8));dashboardList.setBackgroundColor(dynamicSurface());dashboard.addHeaderView(dashboardList,null,false);dashboard.setAdapter(bidAdapter);
-  heroContent=new LinearLayout(this);heroContent.setOrientation(1);dashboardList.addView(heroContent);
+  dashboardList=new LinearLayout(this);dashboardList.setOrientation(LinearLayout.VERTICAL);dashboardList.setPadding(0,dp(8),0,dp(8));dashboardList.setBackgroundColor(dynamicSurface());dashboard.addHeaderView(dashboardList,null,false);dashboard.setAdapter(bidAdapter);
+  heroContent=new LinearLayout(this);heroContent.setOrientation(LinearLayout.VERTICAL);dashboardList.addView(heroContent);
   // Keep title, subtitle and compact settings gear together in the top header.
   // Previously these were detached and stacked as three giant dashboard rows.
   // Single cohesive scanning card matching the approved dashboard concept.
-  LinearLayout scanCard=new LinearLayout(this);scanCard.setOrientation(1);scanCard.setPadding(dp(16),dp(14),dp(16),dp(14));
+  LinearLayout scanCard=new LinearLayout(this);scanCard.setOrientation(LinearLayout.VERTICAL);scanCard.setPadding(dp(16),dp(14),dp(16),dp(14));
   scanCard.setBackground(glass(dynamicCard(),16));
   LinearLayout.LayoutParams scanCardLp=new LinearLayout.LayoutParams(-1,-2);scanCardLp.setMargins(0,dp(4),0,dp(12));heroContent.addView(scanCard,scanCardLp);
-  LinearLayout scanOverview=new LinearLayout(this);scanOverview.setOrientation(0);scanOverview.setGravity(Gravity.CENTER_VERTICAL);scanCard.addView(scanOverview);
+  LinearLayout scanOverview=new LinearLayout(this);scanOverview.setOrientation(LinearLayout.HORIZONTAL);scanOverview.setGravity(Gravity.CENTER_VERTICAL);scanCard.addView(scanOverview);
   ((android.view.ViewGroup)scanRing.getParent()).removeView(scanRing);
   LinearLayout.LayoutParams ringParams=new LinearLayout.LayoutParams(dp(104),dp(104));ringParams.setMargins(0,0,dp(14),0);scanOverview.addView(scanRing,ringParams);
-  LinearLayout scanSummary=new LinearLayout(this);scanSummary.setOrientation(1);scanSummary.setGravity(Gravity.CENTER_VERTICAL);
+  LinearLayout scanSummary=new LinearLayout(this);scanSummary.setOrientation(LinearLayout.VERTICAL);scanSummary.setGravity(Gravity.CENTER_VERTICAL);
   scanOverview.addView(scanSummary,new LinearLayout.LayoutParams(0,-2,1));
   TextView scanHeading=dashText("Scanning tenders",18,dynamicText());scanHeading.setTypeface(null,Typeface.BOLD);scanSummary.addView(scanHeading);
   for(View item:new View[]{scanProgressLabel,collectedCount}){
@@ -396,7 +396,7 @@ public class GemBrowserActivity extends Activity {
   },"tender-pdf-review").start();
  }
  private void addMetric(LinearLayout row,String value,String label,int color){
-  LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);
+  LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);
   tile.setPadding(dp(14),dp(8),dp(14),dp(8));
   tile.setBackground(flatShape(dynamicCard(),24));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(78),1);
@@ -429,7 +429,7 @@ public class GemBrowserActivity extends Activity {
    }
   };
   symbolView.setContentDescription(label+" status icon");
-  LinearLayout topLine=new LinearLayout(this);topLine.setOrientation(0);topLine.setGravity(Gravity.CENTER_VERTICAL);tile.addView(topLine,new LinearLayout.LayoutParams(-1,0,1));
+  LinearLayout topLine=new LinearLayout(this);topLine.setOrientation(LinearLayout.HORIZONTAL);topLine.setGravity(Gravity.CENTER_VERTICAL);tile.addView(topLine,new LinearLayout.LayoutParams(-1,0,1));
   topLine.addView(symbolView,new LinearLayout.LayoutParams(dp(26),dp(26)));
   if("Analyzing".equals(label)&&!"0".equals(value)){
    android.view.animation.RotateAnimation spin=new android.view.animation.RotateAnimation(0,360,android.view.animation.Animation.RELATIVE_TO_SELF,.5f,android.view.animation.Animation.RELATIVE_TO_SELF,.5f);
@@ -551,7 +551,7 @@ public class GemBrowserActivity extends Activity {
    JSONObject rec=records.optJSONObject(i);if(rec==null)continue;
    String key=rec.optString("session");if(!key.isEmpty())groups.put(key,groups.containsKey(key)?groups.get(key)+1:1);
   }
-  LinearLayout list=new LinearLayout(this);list.setOrientation(1);list.setPadding(dp(14),dp(8),dp(14),dp(8));
+  LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(14),dp(8),dp(14),dp(8));
   ScrollView scroll=new ScrollView(this);scroll.addView(list);
   android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Word report history").setView(scroll).setPositiveButton("Close",null).create();
   if(groups.isEmpty())list.addView(dashText("No session reports yet. Shortlist a tender to create one.",14,uiText()));
@@ -616,13 +616,13 @@ public class GemBrowserActivity extends Activity {
    }).setNegativeButton("Cancel",null).show();
  }
  private void showShortlist(){
-  LinearLayout list=new LinearLayout(this);list.setOrientation(1);list.setPadding(dp(14),dp(8),dp(14),dp(12));
+  LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(14),dp(8),dp(14),dp(12));
   ScrollView scroll=new ScrollView(this);scroll.addView(list);
   android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle("Tender management • "+shortlisted.size()+" saved").setView(scroll).setPositiveButton("Close",null).create();
   int[] counts=new int[TENDER_STAGES.length];for(JSONObject item:shortlisted.values())for(int i=0;i<TENDER_STAGES.length;i++)if(TENDER_STAGES[i].equals(tenderStage(item)))counts[i]++;
   StringBuilder overview=new StringBuilder();for(int i=0;i<TENDER_STAGES.length;i++){if(i>0)overview.append("  •  ");overview.append(TENDER_STAGES[i]).append(" ").append(counts[i]);}
   TextView pipeline=dashText(overview.toString(),13,uiAccent());pipeline.setPadding(dp(4),0,dp(4),dp(14));list.addView(pipeline);
-  LinearLayout reports=new LinearLayout(this);reports.setOrientation(1);reports.setPadding(dp(16),dp(14),dp(16),dp(12));reports.setBackground(flatShape(dynamicCard(),20));list.addView(reports);
+  LinearLayout reports=new LinearLayout(this);reports.setOrientation(LinearLayout.VERTICAL);reports.setPadding(dp(16),dp(14),dp(16),dp(12));reports.setBackground(flatShape(dynamicCard(),20));list.addView(reports);
   TextView reportTitle=dashText("Word reports",17,uiText());reportTitle.setTypeface(null,Typeface.BOLD);reports.addView(reportTitle);
   if(!shortlisted.isEmpty()){
    Button saved=button("Open saved report");saved.setBackground(flatShape(dynamicSurface(),12));reports.addView(saved,spacedAction(0));saved.setOnClickListener(v->openSavedShortlistWord());
@@ -656,12 +656,12 @@ public class GemBrowserActivity extends Activity {
   if(shortlisted.isEmpty())list.addView(dashText("No shortlisted tenders yet.",15,uiMuted()));
   for(JSONObject bid:new ArrayList<>(shortlisted.values())){
    String id=bid.optString("bidId");
-   LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(16),dp(14),dp(16),dp(14));card.setBackground(flatShape(dynamicCard(),20));
+   LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(16),dp(14),dp(16),dp(14));card.setBackground(flatShape(dynamicCard(),20));
    LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,0,0,dp(12));list.addView(card,cp);
    TextView name=dashText(bid.optString("title","Untitled tender"),16,uiText());name.setTypeface(null,Typeface.BOLD);name.setMaxLines(3);name.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(name);
    TextView meta=dashText(id+"  •  "+tenderStage(bid),13,uiAccent());meta.setPadding(0,dp(6),0,dp(8));card.addView(meta);
    Button statusButton=button("Change status");statusButton.setBackground(flatShape(dynamicTonal(),12));statusButton.setTextColor(uiText());card.addView(statusButton,spacedAction(8));statusButton.setOnClickListener(v->chooseTenderStage(bid,dialog));
-   LinearLayout row=new LinearLayout(this);row.setOrientation(0);LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);rowLp.setMargins(0,dp(8),0,0);card.addView(row,rowLp);
+   LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);LinearLayout.LayoutParams rowLp=new LinearLayout.LayoutParams(-1,-2);rowLp.setMargins(0,dp(8),0,0);card.addView(row,rowLp);
    Button word=button("Save Word");LinearLayout.LayoutParams half1=new LinearLayout.LayoutParams(0,dp(44),1);half1.setMargins(0,0,dp(4),0);word.setBackground(flatShape(dynamicSurface(),12));row.addView(word,half1);word.setOnClickListener(v->exportShortlistedWord(bid));
    Button open=button("GeM document");LinearLayout.LayoutParams half2=new LinearLayout.LayoutParams(0,dp(44),1);half2.setMargins(dp(4),0,0,0);open.setBackground(flatShape(dynamicSurface(),12));row.addView(open,half2);open.setOnClickListener(v->openBidPdf(bid));
    Button restore=button("Remove from shortlist");restore.setTextColor(uiMuted());restore.setBackground(flatShape(dynamicSurface(),12));card.addView(restore,spacedAction(8));
@@ -671,7 +671,7 @@ public class GemBrowserActivity extends Activity {
  }
  private void addReviewSection(LinearLayout parent,String heading,String body){
   if(body==null||body.trim().isEmpty())return;
-  LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(12),dp(12),dp(12),dp(12));
+  LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(12),dp(12),dp(12),dp(12));
   panel.setBackground(glass(themeColor(0xffedf7f4,0xff22373d),16));
   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(8),0,dp(4));parent.addView(panel,lp);
   TextView title=dashText(heading,15,uiAccent());title.setTypeface(null,Typeface.BOLD);panel.addView(title);
@@ -713,7 +713,7 @@ public class GemBrowserActivity extends Activity {
  private void showTenderDetails(JSONObject bid){
   String id=bid.optString("bidId",""),title=bid.optString("title","Untitled tender");
   JSONObject review=aiReviews.get(id);
-  LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(16),dp(10),dp(16),dp(12));
+  LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(16),dp(10),dp(16),dp(12));
   TextView heading=dashText(title,21,uiText());heading.setTypeface(null,Typeface.BOLD);heading.setTextIsSelectable(true);content.addView(heading);
   TextView identifier=dashText(id+"  •  "+workCategory(title),13,uiAccent());identifier.setTextIsSelectable(true);content.addView(identifier);
   String buyer=bid.optString("buyer",bid.optString("buyerName",""));
@@ -797,16 +797,16 @@ public class GemBrowserActivity extends Activity {
   headerState=key;
   while(dashboardList.getChildCount()>1)dashboardList.removeViewAt(1);
   int white=dynamicText(),muted=dynamicMuted(),teal=dynamicPrimary();
-  LinearLayout resultsToolbar=new LinearLayout(this);resultsToolbar.setOrientation(0);resultsToolbar.setGravity(Gravity.CENTER_VERTICAL);dashboardList.addView(resultsToolbar,new LinearLayout.LayoutParams(-1,dp(48)));
+  LinearLayout resultsToolbar=new LinearLayout(this);resultsToolbar.setOrientation(LinearLayout.HORIZONTAL);resultsToolbar.setGravity(Gravity.CENTER_VERTICAL);dashboardList.addView(resultsToolbar,new LinearLayout.LayoutParams(-1,dp(48)));
   TextView resultsHeading=dashText("Matching tenders",22,white);resultsHeading.setTypeface(null,Typeface.BOLD);resultsToolbar.addView(resultsHeading,new LinearLayout.LayoutParams(0,-2,1));
   String[] sortLabels={"Relevance","Closing soon","AI score"};
   Button sort=button("Sort: "+sortLabels[tenderSortMode]+"  ▾");sort.setTextSize(13);sort.setTextColor(uiAccent());sort.setBackgroundColor(Color.TRANSPARENT);sort.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
   LinearLayout.LayoutParams sortLp=new LinearLayout.LayoutParams(-2,dp(40));sortLp.setMargins(dp(8),0,0,0);resultsToolbar.addView(sort,sortLp);
   sort.setOnClickListener(v->showSortDialog(sortLabels));
-  LinearLayout metricsGrid=new LinearLayout(this);metricsGrid.setOrientation(1);dashboardList.addView(metricsGrid);
-  LinearLayout metricsTop=new LinearLayout(this);metricsTop.setOrientation(0);metricsGrid.addView(metricsTop);
+  LinearLayout metricsGrid=new LinearLayout(this);metricsGrid.setOrientation(LinearLayout.VERTICAL);dashboardList.addView(metricsGrid);
+  LinearLayout metricsTop=new LinearLayout(this);metricsTop.setOrientation(LinearLayout.HORIZONTAL);metricsGrid.addView(metricsTop);
   addMetric(metricsTop,String.valueOf(open.size()),"Matches",teal);addMetric(metricsTop,String.valueOf(analyzed),"Reviewed",teal);
-  LinearLayout metricsBottom=new LinearLayout(this);metricsBottom.setOrientation(0);
+  LinearLayout metricsBottom=new LinearLayout(this);metricsBottom.setOrientation(LinearLayout.HORIZONTAL);
   LinearLayout.LayoutParams bottomLp=new LinearLayout.LayoutParams(-1,-2);bottomLp.setMargins(0,dp(8),0,dp(8));metricsGrid.addView(metricsBottom,bottomLp);
   addMetric(metricsBottom,String.valueOf(analyzingBids.size()),"Analyzing",teal);
   addMetric(metricsBottom,String.valueOf(Math.max(0,waiting)),"Waiting",teal);
@@ -989,7 +989,7 @@ public class GemBrowserActivity extends Activity {
   finally{conn.disconnect();}
  }
  private void showAiSettings(){
-  LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(20),dp(12),dp(20),dp(12));
+  LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),dp(12),dp(20),dp(12));
   TextView info=new TextView(this);info.setTextColor(uiText());info.setText("Local OmniRoute • Termux must be running on this phone. Enter the local OmniRoute gateway key below. Your provider keys stay in OmniRoute.");content.addView(info);
   TextView address=new TextView(this);address.setTextColor(uiMuted());address.setText("Server: http://127.0.0.1:20128/v1");address.setPadding(0,dp(12),0,dp(8));content.addView(address);
   EditText model=new EditText(this);model.setSingleLine(true);model.setHint("OmniRoute model ID");model.setText(omniModel());styleDialogField(model);content.addView(model);
@@ -1035,7 +1035,7 @@ public class GemBrowserActivity extends Activity {
     .setMessage("Use this document for "+bid.optString("bidId")+"? Up to 18,000 characters will be sent through your configured OmniRoute model.")
     .setNegativeButton("Cancel",null).setPositiveButton("Analyze",(d,w)->reviewDocument(bid,selected)));
  }
- private TextView addGlassStat(LinearLayout parent,String label){LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(12),dp(8),dp(12),dp(8));tile.setBackground(glass(dynamicCard(),16));tile.setElevation(0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(80),1);lp.setMargins(dp(5),0,dp(5),0);parent.addView(tile,lp);TextView value=new TextView(this);value.setText("0");value.setTextSize(27);value.setTypeface(null,Typeface.BOLD);value.setTextColor(dynamicText());value.setGravity(Gravity.CENTER);value.setIncludeFontPadding(false);tile.addView(value,new LinearLayout.LayoutParams(-1,-2));TextView caption=new TextView(this);caption.setText(label);caption.setTextSize(12);caption.setTextColor(dynamicMuted());caption.setGravity(Gravity.CENTER);tile.addView(caption,new LinearLayout.LayoutParams(-1,-2));return value;}
+ private TextView addGlassStat(LinearLayout parent,String label){LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(Gravity.CENTER);tile.setPadding(dp(12),dp(8),dp(12),dp(8));tile.setBackground(glass(dynamicCard(),16));tile.setElevation(0);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(80),1);lp.setMargins(dp(5),0,dp(5),0);parent.addView(tile,lp);TextView value=new TextView(this);value.setText("0");value.setTextSize(27);value.setTypeface(null,Typeface.BOLD);value.setTextColor(dynamicText());value.setGravity(Gravity.CENTER);value.setIncludeFontPadding(false);tile.addView(value,new LinearLayout.LayoutParams(-1,-2));TextView caption=new TextView(this);caption.setText(label);caption.setTextSize(12);caption.setTextColor(dynamicMuted());caption.setGravity(Gravity.CENTER);tile.addView(caption,new LinearLayout.LayoutParams(-1,-2));return value;}
  private class ScanRing extends View {
   private int value=0;private final android.graphics.Paint paint=new android.graphics.Paint(3);
   ScanRing(){super(GemBrowserActivity.this);setContentDescription("0 of "+batchTerms.length+" groups scanned");}
@@ -1090,8 +1090,8 @@ public class GemBrowserActivity extends Activity {
  private Button button(String label){Button b=new SpringButton();b.setText(label);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(uiText());b.setBackground(flatShape(dynamicCard(),12));b.setStateListAnimator(null);b.setElevation(0);b.setMinHeight(dp(44));b.setPadding(dp(12),0,dp(12),0);return b;}
  private boolean motionEnabled(){return android.animation.ValueAnimator.areAnimatorsEnabled();}
  private void showSortDialog(String[] labels){
-  LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(20),dp(12),dp(20),dp(12));
-  RadioGroup choices=new RadioGroup(this);choices.setOrientation(1);content.addView(choices);
+  LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(20),dp(12),dp(20),dp(12));
+  RadioGroup choices=new RadioGroup(this);choices.setOrientation(LinearLayout.VERTICAL);content.addView(choices);
   android.content.res.ColorStateList tint=new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_checked},new int[]{}},new int[]{dynamicPrimary(),dynamicMuted()});
   for(int i=0;i<labels.length;i++){RadioButton option=new RadioButton(this);option.setId(View.generateViewId());option.setText(labels[i]);option.setTextSize(16);option.setTextColor(dynamicText());option.setButtonTintList(tint);option.setPadding(dp(8),dp(8),dp(8),dp(8));option.setMinHeight(dp(56));choices.addView(option,new RadioGroup.LayoutParams(-1,-2));option.setChecked(i==tenderSortMode);}
   ScrollView scroll=new ScrollView(this);scroll.addView(content);
