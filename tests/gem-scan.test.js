@@ -22,6 +22,7 @@ function portal() {
     rows(ids){document.body.innerText='Bids';nodes=ids.map(id=>({children:[],textContent:id,
       innerText:id+'\nItem: SWAS Cooler\nEnd Date: 20-12-2027 3:00 PM',querySelectorAll:()=>[]}));},
     send(term,page){handlers["ajaxSend.tenderRadar"](null,null,{url:"/all-bids-data",data:{payload:{page,param:{searchBid:term}}}});},
+    failed(term,page){handlers["ajaxComplete.tenderRadar"](null,{status:200,responseText:"Unexpected page"},{url:"/all-bids-data",data:{payload:{page,param:{searchBid:term}}}});},
     response(term,page,docs){handlers["ajaxComplete.tenderRadar"](null,{status:200,responseJSON:{code:200,response:{response:{docs:docs.map(b_bid_number=>({b_bid_number}))}}}},
       {url:'/all-bids-data',data:'payload='+encodeURIComponent(JSON.stringify({page,param:{searchBid:term}}))});}
   };
@@ -50,4 +51,13 @@ test('ignore changed cards and an empty banner while the matching request is in 
   p.response('Heater',1,['GEM/2027/B/22']);
   p.rows(['GEM/2027/B/22','GEM/2027/B/90']);assert.equal(p.scan.read().state,'loading');
   p.rows(['GEM/2027/B/22']);assert.equal(p.scan.read().state,'ready');
+});
+
+test('a parsing failure produces a recoverable reason',()=>{
+  const p=portal();p.scan.search('Condenser');p.send('Condenser',1);p.failed('Condenser',1);
+  assert.equal(p.scan.read().state,'failed');assert.match(p.scan.read().reason,/unreadable/);
+});
+test('a confirmed repeated page has the same signature for the service to detect',()=>{
+  const p=portal(),ids=['GEM/2027/B/42'];p.scan.search('Tank');p.rows(ids);p.response('Tank',1,ids);
+  const first=p.scan.read();p.scan.next();p.response('Tank',2,ids);assert.equal(p.scan.read().signature,first.signature);
 });

@@ -81,9 +81,7 @@ public class ScanLifecycleTest {
   SharedPreferences prefs=app.getSharedPreferences("GemBrowserActivity",0);
   String saved=new JSONArray().put(new JSONObject().put("bidId",ID).put("title","HP heater").put("trackingStage","Quoted")).toString();
   assertTrue(prefs.edit().putString("shortlisted_tenders",saved).commit());
-  GemScanService.webViewFactory=context->new WebView(context){
-   @Override public void loadUrl(String url){loadDataWithBaseURL(url,PAGE,"text/html","UTF-8",null);}
-  };
+  installListing(PAGE);
   Intent service=new Intent(app,GemScanService.class);
   try(ActivityScenario<GemBrowserActivity> screen=ActivityScenario.launch(GemBrowserActivity.class)){
    screen.onActivity(activity->activity.startForegroundService(new Intent(service).setAction(GemScanService.START)));
@@ -106,8 +104,35 @@ public class ScanLifecycleTest {
   }
  }
 
+ private static void installListing(String page){
+  GemScanService.webViewFactory=context->new WebView(context){
+   @Override public void loadUrl(String url){loadDataWithBaseURL(url,page,"text/html","UTF-8",null);}
+  };
+ }
+
+ @Test public void lastCategoryReportsTruncatedCoverageAndStoresExactly25Pages() throws Exception {
+  String[] queries=EquipmentKeywords.queries();
+  store.start("capped",queries[queries.length-1]);
+  installListing(PAGE);
+  Intent service=new Intent(app,GemScanService.class);
+  try(ActivityScenario<GemBrowserActivity> screen=ActivityScenario.launch(GemBrowserActivity.class)){
+   screen.onActivity(activity->activity.startForegroundService(new Intent(service).setAction(GemScanService.START)));
+   await("last category complete",()->"complete".equals(store.state().status)&&!GemScanService.inProcess,90000);
+   ScanStore.Snapshot snapshot=store.snapshot("",0);
+   assertEquals(25,snapshot.changes.size());
+   assertEquals(1,snapshot.state.capped);
+   assertTrue(snapshot.state.message.contains("25-page limit"));
+  } finally {
+   app.stopService(service);
+   GemScanService.webViewFactory=WebView::new;
+  }
+ }
+
  private static void await(String event,BooleanSupplier condition){
-  long end=SystemClock.elapsedRealtime()+30000;
+  await(event,condition,30000);
+ }
+ private static void await(String event,BooleanSupplier condition,long timeout){
+  long end=SystemClock.elapsedRealtime()+timeout;
   while(!condition.getAsBoolean() && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
   assertTrue(event,condition.getAsBoolean());
  }
