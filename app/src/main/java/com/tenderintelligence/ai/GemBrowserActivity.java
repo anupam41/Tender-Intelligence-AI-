@@ -23,16 +23,12 @@ public class GemBrowserActivity extends Activity {
  private LinearLayout dashboardList;
  private boolean showingDashboard=false;
  private int tenderSortMode=0; // 0 relevance, 1 closing soon, 2 highest AI score
- private boolean autoCollecting=false;
- private int autoPages=0,autoStalls=0;
- private String autoSignature="";
  private final android.os.Handler autoHandler=new android.os.Handler(android.os.Looper.getMainLooper());
- private Button autoButton;
- private boolean batchRunning=false;
- private boolean gemPageReady=false;
- private int searchRetries=0;
- private int batchIndex=0;
- private final String[] batchTerms=EquipmentKeywords.queries();
+ private boolean batchRunning, screenVisible, readingScan, scanDirty;
+ private String scanSession="";
+ private long scanRevision;
+ private String[] batchTerms=EquipmentKeywords.queries();
+ private final Runnable scanObserver=this::refreshScan;
  private Button batchButton;
  private ProgressBar scanProgress;
  private ScanRing scanRing;
@@ -126,19 +122,24 @@ public class GemBrowserActivity extends Activity {
     else state.setText("Keyword entered, but GeM's search button was not detected. Tap the blue magnifying glass beside GeM's bid search field.");
    });
   });
-  LinearLayout captureRow=new LinearLayout(this);captureRow.setOrientation(LinearLayout.HORIZONTAL);captureRow.setVisibility(View.GONE);page.addView(captureRow);
-  Button collect=button("Collect visible bids");captureRow.addView(collect,new LinearLayout.LayoutParams(0,dp(52),2));collect.setOnClickListener(v->collectVisible());
-  Button review=button("Tender dashboard");captureRow.addView(review,new LinearLayout.LayoutParams(0,dp(52),2));review.setOnClickListener(v->toggleDashboard());
-  autoButton=button("Auto collect all pages");autoButton.setVisibility(View.GONE);page.addView(autoButton,new LinearLayout.LayoutParams(-1,dp(48)));
-  autoButton.setOnClickListener(v->{if(autoCollecting){batchRunning=false;stopAutoCollect("Stopped by user.");}else startAutoCollect();});
   scanRing=new ScanRing();LinearLayout.LayoutParams ringLp=new LinearLayout.LayoutParams(dp(208),dp(208));ringLp.gravity=Gravity.CENTER_HORIZONTAL;ringLp.setMargins(0,dp(2),0,dp(12));page.addView(scanRing,ringLp);
   LinearLayout statsStrip=new LinearLayout(this);statsStrip.setOrientation(LinearLayout.HORIZONTAL);statsStrip.setPadding(dp(20),0,dp(20),dp(12));page.addView(statsStrip);bidTotalValue=addGlassStat(statsStrip,"Bids");matchTotalValue=addGlassStat(statsStrip,"Matches");
   batchButton=button("Find tenders");batchButton.setTextSize(17);batchButton.setTypeface(null,Typeface.BOLD);batchButton.setTextColor(dynamicOnPrimary());batchButton.setBackground(rounded(dynamicPrimary(),16,dynamicPrimary()));batchButton.setElevation(0);LinearLayout.LayoutParams heroLp=new LinearLayout.LayoutParams(-1,dp(60));heroLp.setMargins(dp(20),0,dp(20),dp(12));page.addView(batchButton,heroLp);
-  batchButton.setOnClickListener(v->{if(batchRunning){batchRunning=false;scanProgress.setIndeterminate(false);stopAutoCollect("Batch stopped.");batchButton.setText("Find tenders");}else startBatch();});
+  batchButton.setOnClickListener(v->{
+   Intent command=new Intent(this,GemScanService.class);
+   if(batchRunning){startService(command.setAction(GemScanService.STOP));}
+   else {
+    startForegroundService(command.setAction(GemScanService.START));
+    if(android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("notification_prompted",false)){
+     getPreferences(0).edit().putBoolean("notification_prompted",true).apply();
+     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},4206);
+    }
+   }
+  });
   scanProgress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);scanProgress.setMax(batchTerms.length);scanProgress.setProgress(0);scanProgress.setIndeterminate(false);scanProgress.setProgressTintList(android.content.res.ColorStateList.valueOf(dynamicPrimary()));scanProgress.setVisibility(View.GONE);LinearLayout.LayoutParams progressLp=new LinearLayout.LayoutParams(-1,dp(5));progressLp.setMargins(dp(24),0,dp(24),0);page.addView(scanProgress,progressLp);
   scanProgressLabel=new TextView(this);scanProgressLabel.setTextColor(dynamicMuted());scanProgressLabel.setPadding(dp(24),dp(10),dp(24),dp(5));scanProgressLabel.setTextSize(13);scanProgressLabel.setText("Ready to scan • Results will appear below");page.addView(scanProgressLabel);
   collectedCount=new TextView(this);collectedCount.setTextColor(dynamicPrimary());collectedCount.setPadding(dp(24),dp(4),dp(24),dp(4));collectedCount.setTextSize(13);page.addView(collectedCount);
-  restoreAiReviews();restoreShortlist();if(bundle==null)migratePreviousReports();restoreCollected();getPreferences(0).edit().remove("openrouter_key_iv").remove("openrouter_key_cipher").remove("gemini_iv").remove("gemini_encrypted").remove("groq_iv").remove("groq_encrypted").remove("remember_openrouter_key").remove("remember_provider_keys").apply();updateCollectedCount();
+  restoreAiReviews();restoreShortlist();if(bundle==null)migratePreviousReports();getPreferences(0).edit().remove("openrouter_key_iv").remove("openrouter_key_cipher").remove("gemini_iv").remove("gemini_encrypted").remove("groq_iv").remove("groq_encrypted").remove("remember_openrouter_key").remove("remember_provider_keys").apply();updateCollectedCount();
   Button next=button("Next");findRow.addView(next);next.setOnClickListener(v->{
    state.setText("Looking for GeM next results page…");
    String js="(function(){"+
@@ -209,125 +210,55 @@ public class GemBrowserActivity extends Activity {
     if("https".equalsIgnoreCase(url.getScheme())){startActivity(new Intent(Intent.ACTION_VIEW,url));return true;}
     return true;
    }
-   @Override public void onPageFinished(WebView view,String url){gemPageReady=true;if(!batchRunning)state.setText("GeM loaded. Tap Find tenders to scan.");}
+   @Override public void onPageFinished(WebView view,String url){if(!batchRunning)state.setText("GeM loaded. Tap Find tenders to scan.");}
    @Override public void onReceivedError(WebView view,WebResourceRequest req,WebResourceError error){if(req.isForMainFrame())state.setText("Unable to load GeM in WebView. Try opening in your browser.");}
   });
   browser.setDownloadListener((url,userAgent,disposition,mime,length)->{Uri uri=Uri.parse(url);if(safe(uri))startActivity(new Intent(Intent.ACTION_VIEW,uri));else state.setText("Download blocked: external URL");});
   browser.loadUrl(GEM);renderDashboard();scheduleAutoReview();
  }
  private void updateCollectedCount(){int matches=0;for(JSONObject j:collected.values())if(relevantTitle(j.optString("title")))matches++;if(bidTotalValue!=null)bidTotalValue.setText(String.valueOf(collected.size()));if(matchTotalValue!=null)matchTotalValue.setText(String.valueOf(matches));if(collectedCount!=null)collectedCount.setText(matches+" matching tenders • "+collected.size()+" bids collected");}
- // Search data is session-only; shortlist records and their saved reviews are permanent.
- private void clearPreviousSearchSession(){
-  collected.clear();
-  getPreferences(0).edit().remove("gem_collected").apply();
- }
- private void restoreCollected(){
-  try{JSONArray a=new JSONArray(getPreferences(0).getString("gem_collected","[]"));for(int i=0;i<a.length();i++){JSONObject j=a.optJSONObject(i);if(j!=null&&!j.optString("bidId").isEmpty())collected.put(j.optString("bidId"),j);}}catch(Exception ignored){}
- }
- private void persistCollected(){
-  JSONArray a=new JSONArray();for(JSONObject j:collected.values())a.put(j);
-  getPreferences(0).edit().putString("gem_collected",a.toString()).apply();
- }
- private void collectVisible(){collectVisible(null);}
- private void collectVisible(Runnable done){
-  state.setText("Reading visible GeM listing cards…");
-  String js="(function(){try{var found=[],seen={};"+
-   "var ids=Array.from(document.querySelectorAll('a,span,strong,b,div')).filter(e=>e.children.length<3&&/GEM\\/20\\d{2}\\/B\\/\\d+/i.test(e.textContent||''));"+
-   "for(var node of ids){var match=(node.textContent||'').match(/GEM\\/20\\d{2}\\/B\\/\\d+/i);if(!match||seen[match[0]])continue;"+
-   "var card=node;for(var n=0;n<7&&card.parentElement;n++){var t=card.innerText||'';if(/End Date\\s*:/i.test(t)&&/Items?\\s*:/i.test(t)&&t.length<3500)break;card=card.parentElement;}"+
-   "var text=card.innerText||'';if(text.length>6000)continue;"+
-   "var item=text.match(/Items?\\s*:\\s*([^\\n]+)/i),end=text.match(/End Date\\s*:\\s*(\\d{2}-\\d{2}-\\d{4}(?:\\s+\\d{1,2}:\\d{2}\\s*(?:AM|PM))?)/i);"+
-   "var anchor=node.closest('a[href]')||Array.from(card.querySelectorAll('a[href]')).find(a=>(a.textContent||'').includes(match[0]));"+
-   "var buyerMatch=text.match(/Department Name And Address\\s*:\\s*([^\\n]+)(?:\\n([^\\n]+))?/i);var buyer=buyerMatch?((buyerMatch[2]||buyerMatch[1]||'').trim()):'';"+
-   "var docs=Array.from(card.querySelectorAll('a[href]')).filter(a=>/\\.pdf(?:[?#]|$)|showbidDocument\\/\\d+|download.*(bid|document|specification|atc)/i.test(a.href||'')).map(a=>a.href).filter(u=>/^https:\\/\\/([a-z0-9-]+\\.)*gem\\.gov\\.in(?:[:\\/]|$)/i.test(u)).slice(0,3);"+
-   "seen[match[0]]=true;found.push({bidId:match[0],title:item?item[1].trim():'GeM bid',deadlineText:end?end[1].trim():'',buyer:buyer,documentLinks:docs,url:anchor?anchor.href:'',source:'GeM visible listing'});if(found.length>=100)break;}"+
-   "return JSON.stringify({items:found,matchedNodes:ids.length});}catch(e){return JSON.stringify({error:e.message})}})()";
-  browser.evaluateJavascript(js,result->{
+ private void refreshScan(){
+  if(!screenVisible)return;
+  if(readingScan){scanDirty=true;return;}
+  readingScan=true;scanDirty=false;
+  String session=scanSession;long revision=scanRevision;
+  ScanStore.READS.execute(()->{
    try{
-    String decoded=new JSONArray("["+result+"]").getString(0);
-    JSONObject payload=new JSONObject(decoded);if(payload.has("error")){state.setText("GeM collection error: "+payload.optString("error"));return;}
-    JSONArray items=payload.optJSONArray("items");if(items==null)throw new Exception("Missing items");int added=0;
-    for(int i=0;i<items.length();i++){
-     JSONObject j=items.optJSONObject(i);if(j==null)continue;String id=j.optString("bidId");
-     if(!id.matches("GEM/20\\d{2}/B/\\d+"))continue;
-     String url=j.optString("url");if(!safe(Uri.parse(url)))j.put("url",GEM);
-     if(!collected.containsKey(id)){collected.put(id,j);added++;}else{JSONObject old=collected.get(id);if(old!=null){if(old.optString("buyer").isEmpty()&&!j.optString("buyer").isEmpty())old.put("buyer",j.optString("buyer"));if(old.optJSONArray("documentLinks")==null&&j.optJSONArray("documentLinks")!=null)old.put("documentLinks",j.optJSONArray("documentLinks"));}}
-    }
-    persistCollected();updateCollectedCount();if(showingDashboard)renderDashboard();scheduleAutoReview();
-    state.setText("Detected "+items.length()+" GeM bid IDs; saved "+added+" new bids.");
-    if(done!=null)done.run();
-   }catch(Exception e){state.setText("Could not parse bid cards. GeM page format may have changed.");}
-  });
- }
- private void startBatch(){
-  if(autoCollecting){state.setText("Stop the current collection first.");return;}
-  batchRunning=true;batchIndex=0;searchRetries=0;scanProgress.setIndeterminate(true);scanProgress.setProgress(0);if(scanRing!=null)scanRing.setValue(0);scanProgressLabel.setText("Starting scan • 0 / "+batchTerms.length+" equipment groups");batchButton.setText("Stop scanning");nextBatch();
- }
- private void nextBatch(){
-  if(!batchRunning)return;
-  if(batchIndex>=batchTerms.length){
-   batchRunning=false;autoCollecting=false;scanProgress.setIndeterminate(false);autoButton.setText("Auto collect all pages");
-   batchButton.setText("Find tenders • Scan equipment categories");
-   updateCollectedCount();if(scanProgress!=null){scanProgress.setProgress(batchTerms.length);if(scanRing!=null)scanRing.setValue(batchTerms.length);scanProgressLabel.setText("Scan complete • "+collected.size()+" unique bids collected");}if(showingDashboard)renderDashboard();state.setText("Scan complete. Review matching tenders below.");return;
-  }
-  if(!gemPageReady){state.setText("Waiting for GeM listing page to load…");autoHandler.postDelayed(this::nextBatch,1200);return;}
-  String keyword=batchTerms[batchIndex++];term.setText(keyword);if(scanProgress!=null){scanProgress.setProgress(batchIndex-1);if(scanRing!=null)scanRing.setValue(batchIndex-1);scanProgressLabel.setText("Scanning "+batchIndex+" / "+batchTerms.length+" • "+keyword+" • "+collected.size()+" bids collected");}
-  state.setText("Searching "+batchIndex+"/"+batchTerms.length+": "+keyword);
-  String js="(function(){try{var inputs=Array.from(document.querySelectorAll('input')).filter(e=>{var r=e.getBoundingClientRect();return r.width>100&&r.height>0&&!e.disabled});"+
-   "var el=inputs.find(e=>/searchBid|search_bid|bid_search/i.test((e.id||'')+' '+(e.name||'')))||inputs.find(e=>{var p=e.parentElement;return p&&/contains/i.test((p.parentElement&&p.parentElement.innerText||'').slice(0,90))})||inputs.filter(e=>/text|search/i.test(e.type||'text')).slice(-1)[0];"+
-   "if(!el)return 'NO_INPUT';var setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;setter.call(el,"+JSONObject.quote(keyword)+");el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));"+
-   "var r=el.getBoundingClientRect();var buttons=Array.from(document.querySelectorAll('button,input[type=submit],a,[role=button]')).filter(e=>{var b=e.getBoundingClientRect();return b.width>18&&b.height>18&&b.left>=r.right-12&&b.left<r.right+145&&Math.abs(b.top-r.top)<38&&!e.disabled});"+
-   "buttons.sort((a,b)=>Math.abs(a.getBoundingClientRect().left-r.right)-Math.abs(b.getBoundingClientRect().left-r.right));if(!buttons.length)return 'NO_BUTTON';el.blur();buttons[0].click();return 'OK';}catch(e){return 'ERROR'}})()";
-  browser.evaluateJavascript(js,result->{
-   if(!batchRunning)return;
-   if(!result.contains("OK")){if(searchRetries++<4){batchIndex--;state.setText("Waiting for GeM search controls… retry "+searchRetries+"/4");autoHandler.postDelayed(this::nextBatch,1800);return;}state.setText("GeM search controls unavailable for "+keyword+". Portal may have changed or blocked loading.");batchRunning=false;batchButton.setText("Find tenders • Scan equipment categories");return;}
-   searchRetries=0;
-   autoCollecting=true;autoPages=0;autoStalls=0;autoSignature="";
-   autoButton.setText("Stop auto collection");
-   autoHandler.postDelayed(this::autoStep,2600);
-  });
- }
- private void stopAutoCollect(String message){
-  autoCollecting=false;autoHandler.removeCallbacksAndMessages(null);
-  if(autoButton!=null)autoButton.setText("Auto collect all pages");
-  state.setText(message+" Pages processed: "+autoPages+" • Total unique bids: "+collected.size());
- }
- private void startAutoCollect(){
-  if(browser==null)return;
-  autoCollecting=true;autoPages=0;autoStalls=0;autoSignature="";
-  autoButton.setText("Stop auto collection");
-  state.setText("Auto collection started. Keep the app open.");
-  autoHandler.postDelayed(this::autoStep,600);
- }
- private void autoStep(){
-  if(!autoCollecting)return;
-  String js="(function(){var cards=Array.from(document.querySelectorAll('a,span,strong,b,div')).filter(e=>e.children.length<3&&/GEM\\/20\\d{2}\\/B\\/\\d+/i.test(e.textContent||''));var ids=Array.from(new Set(cards.map(e=>(e.textContent||'').match(/GEM\\/20\\d{2}\\/B\\/\\d+/i)).filter(Boolean).map(m=>m[0])));var next=Array.from(document.querySelectorAll('a,button')).find(e=>{var t=(e.innerText||'').trim(),r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&!e.classList.contains('disabled')&&/^(next|next page|›|»|>)$/i.test(t)});return JSON.stringify({signature:ids.slice(0,4).join('|')+'#'+ids.length,count:ids.length,hasNext:!!next})})()";
-  browser.evaluateJavascript(js,result->{
-   if(!autoCollecting)return;
-   try{
-    JSONObject data=new JSONObject(new JSONArray("["+result+"]").getString(0));
-    String signature=data.optString("signature");int count=data.optInt("count");
-    if(count==0){if(++autoStalls>=8){autoCollecting=false;batchRunning=false;if(batchButton!=null)batchButton.setText("Find tenders • Scan equipment categories");if(scanProgressLabel!=null)scanProgressLabel.setText("Scan paused • GeM returned no detectable bid cards for "+batchTerms[Math.max(0,batchIndex-1)]);state.setText("No GeM bid cards detected. Check that the GeM listing loaded and displays results. Scan stopped instead of skipping categories.");return;}autoHandler.postDelayed(this::autoStep,1500);return;}
-    if(signature.equals(autoSignature)){if(++autoStalls>=8){autoCollecting=false;batchRunning=false;if(batchButton!=null)batchButton.setText("Find tenders • Scan equipment categories");state.setText("GeM results did not change. Scan stopped to avoid silently skipping bids. Open the GeM listing and check search or pagination.");return;}autoHandler.postDelayed(this::autoStep,1500);return;}
-    autoSignature=signature;autoStalls=0;autoPages++;if(scanProgressLabel!=null&&batchRunning)scanProgressLabel.setText("Scanning "+batchIndex+"/"+batchTerms.length+" • page "+autoPages+" • "+collected.size()+" collected");
-    state.setText("Collecting page "+autoPages+"…");
-    collectVisible(()->{
-     if(!autoCollecting)return;
-     if(autoPages>=(batchRunning?25:100)){if(batchRunning){autoCollecting=false;autoHandler.postDelayed(this::nextBatch,600);}else stopAutoCollect("Reached page safety limit.");return;}
-     String nextJs="(function(){var a=Array.from(document.querySelectorAll('a,button')).find(e=>{var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&!e.classList.contains('disabled')&&/^(next|next page|›|»|>)$/i.test((e.innerText||'').trim())});if(!a)return 'END';a.click();return 'NEXT'})()";
-     browser.evaluateJavascript(nextJs,out->{
-      if(!autoCollecting)return;
-      if(!out.contains("NEXT")){if(batchRunning){autoCollecting=false;autoHandler.postDelayed(this::nextBatch,800);}else stopAutoCollect("Reached the last available page.");return;}
-      state.setText("Collected "+autoPages+" pages, "+collected.size()+" unique bids. Waiting for next GeM page…");
-      autoHandler.postDelayed(this::autoStep,1800);
-     });
+    ScanStore.Snapshot snap=ScanStore.get(this).snapshot(session,revision);
+    runOnUiThread(()->{
+     readingScan=false;if(!screenVisible||isDestroyed())return;
+     ScanStore.State progress=snap.state;
+     boolean fresh=!progress.session.equals(scanSession);
+     if(fresh)collected.clear();
+     boolean shortlistChanged=false;
+     for(JSONObject bid:snap.changes){
+      String id=bid.optString("bidId");collected.put(id,bid);
+      JSONObject saved=shortlisted.get(id);
+      try{if(saved!=null)shortlistChanged|=BidFields.merge(saved,bid);}catch(JSONException e){android.util.Log.w("TenderRadar","Could not update saved bid",e);}
+     }
+     if(shortlistChanged)persistShortlist();
+     scanSession=progress.session;scanRevision=snap.revision;
+     batchRunning="running".equals(progress.status) && GemScanService.inProcess;
+     boolean resume=(!batchRunning && "running".equals(progress.status)) || "paused".equals(progress.status)||"stopped".equals(progress.status);
+     int index=Arrays.asList(batchTerms).indexOf(progress.term);
+     int count="complete".equals(progress.status)?batchTerms.length:Math.max(0,index);
+     scanProgress.setProgress(count);scanRing.setValue(count);
+     scanProgressLabel.setText(progress.message);batchButton.setText(batchRunning?"Stop scanning":resume?"Resume scanning":"Find tenders");
+     state.setText(progress.message);
+     if(fresh || !snap.changes.isEmpty()){updateCollectedCount();renderDashboard();scheduleAutoReview();}
+     if(scanDirty)refreshScan();
     });
-   }catch(Exception e){stopAutoCollect("Could not inspect GeM pagination.");}
+   }catch(Exception e){runOnUiThread(()->{readingScan=false;if(screenVisible)state.setText("Could not restore scan progress. "+e.getMessage());});}
   });
  }
- @Override protected void onDestroy(){saveShortlistWordAutomatically();autoCollecting=false;autoHandler.removeCallbacksAndMessages(null);if(browser!=null){browser.destroy();browser=null;}super.onDestroy();}
+ @Override protected void onStart(){
+  super.onStart();screenVisible=true;
+  ScanStore.observers.add(scanObserver);refreshScan();
+ }
+ @Override protected void onStop(){screenVisible=false;ScanStore.observers.remove(scanObserver);super.onStop();}
+ @Override protected void onDestroy(){autoHandler.removeCallbacksAndMessages(null);if(browser!=null){browser.destroy();browser=null;}super.onDestroy();}
  private Date parsedDeadline(String value){
-  try{SimpleDateFormat format=new SimpleDateFormat("dd-MM-yyyy h:mm a",Locale.ENGLISH);format.setLenient(false);return format.parse(value.trim());}catch(Exception e){return null;}
+  return BidFields.closing(value);
  }
  private boolean relevantTitle(String value){return EquipmentKeywords.matches(value);}
 
@@ -847,33 +778,6 @@ public class GemBrowserActivity extends Activity {
    shortlist.setTextColor(dynamicPrimary());shortlist.setBackgroundColor(Color.TRANSPARENT);shortlist.setPadding(dp(12),0,dp(12),0);
    actions.addView(shortlist,new LinearLayout.LayoutParams(-1,dp(46)));shortlist.setOnClickListener(v->shortlistTender(bid));
   }
- }
- private void reviewCollected(){
-  if(collected.isEmpty()){state.setText("No bids collected. Search GeM, then tap Collect visible bids.");return;}
-  ArrayList<JSONObject> matches=new ArrayList<>();int expired=0,unverified=0;
-  Date now=new Date();
-  for(JSONObject j:collected.values()){
-   if(!relevantTitle(j.optString("title")))continue;
-   Date due=parsedDeadline(j.optString("deadlineText"));
-   if(due==null){unverified++;continue;}
-   if(!due.after(now)){expired++;continue;}
-   matches.add(j);
-  }
-  Collections.sort(matches,(a,b)->Integer.compare(qualificationScore(b),qualificationScore(a)));
-  int high=0,medium=0,low=0;for(JSONObject item:matches){int score=qualificationScore(item);if(score>=70)high++;else if(score>=50)medium++;else low++;}
-  LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(14),dp(8),dp(14),dp(8));
-  TextView summary=new TextView(this);summary.setText("Title-based qualification: "+high+" high • "+medium+" review • "+low+" low\nOpen-date candidates: "+matches.size()+" / "+collected.size()+" collected\nExpired candidates hidden: "+expired+" • Dates missing: "+unverified+"\nSaved AI assessments: "+aiReviews.size()+" (document-based, not independently verified).");summary.setTextColor(Color.DKGRAY);summary.setPadding(0,0,0,dp(12));content.addView(summary);
-  for(JSONObject j:matches){
-   String id=j.optString("bidId");
-   TextView card=new TextView(this);JSONObject review=aiReviews.get(id);card.setText(qualificationLabel(j)+" • "+workCategory(j.optString("title"))+"\n"+id+"\n"+j.optString("title")+"\nCloses: "+j.optString("deadlineText")+(review==null?"\nAI: Not analyzed":"\nAI: "+review.optString("verdict","Needs review")+" • "+review.optInt("score",0)+"/100")+"\nTap for bid options");card.setTextColor(Color.rgb(0,86,120));card.setTextSize(15);card.setPadding(dp(10),dp(12),dp(10),dp(12));content.addView(card);
-   card.setOnClickListener(v->openBidPdf(j));
-   View divider=new View(this);divider.setBackgroundColor(Color.LTGRAY);content.addView(divider,new LinearLayout.LayoutParams(-1,dp(1)));
-  }
-  if(matches.isEmpty()){TextView empty=new TextView(this);empty.setText("No open-date keyword matches yet. Some bids may require reading documents to determine relevance.");empty.setTextColor(Color.DKGRAY);content.addView(empty);}
-  ScrollView scroll=new ScrollView(this);scroll.addView(content);
-  new android.app.AlertDialog.Builder(this).setTitle("Qualified GeM candidates").setView(scroll)
-   .setPositiveButton("Close",null)
-   .setNeutralButton("Clear collected bids",(d,w)->new android.app.AlertDialog.Builder(this).setTitle("Clear collected bids?").setNegativeButton("Cancel",null).setPositiveButton("Clear",(x,y)->{collected.clear();persistCollected();updateCollectedCount();}).show()).show();
  }
  private void openBidPdf(JSONObject bid){
   String id=bid.optString("bidId","");
