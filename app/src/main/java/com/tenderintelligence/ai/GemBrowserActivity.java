@@ -288,19 +288,12 @@ public class GemBrowserActivity extends Activity {
  }
  private boolean relevantTitle(String value){return EquipmentKeywords.matches(value);}
 
- private String workCategory(String title){
-  String t=title.toLowerCase(Locale.ROOT);
-  if(t.matches(".*(retub|re-tub|refurbish|overhaul|hydrojet|cleaning of heat exchanger|repair of heat exchanger|maintenance of heat exchanger).*"))return "Refurbishment / service";
-  if(t.matches(".*(tube bundle|u tube bundle|u-tube bundle|tubesheet|tube sheet).*"))return "Tube bundle / components";
-  if(t.matches(".*(heat exchanger|condenser|industrial cooler|oil cooler|sample cooler|sampling cooler|swas cooler|pressure vessel|reboiler|economi[sz]er|evaporator|air preheater|air pre heater|lp heater|hp heater|fin tube|finned tube|stator water cooler|generator air cooler|seal oil cooler|intercooler|inter cooler|aftercooler|after cooler|air fin fan|vaporizer|expansion bellow|frp cooling tower|air receiver|storage tank|process tank|industrial blender|industrial reactor|flue gas cooler|heat recovery).*"))return "Equipment manufacturing";
-  return "Other equipment / manual review";
- }
  private final android.util.LruCache<String,Integer> titleScores=new android.util.LruCache<>(2048);
  private int qualificationScore(JSONObject bid){
   String title=bid.optString("title").toLowerCase(Locale.ROOT);
   Integer base=titleScores.get(title);
   if(base==null){
-   String category=workCategory(title);
+   String category=EquipmentKeywords.workCategory(title);
    base=category.equals("Refurbishment / service")?75:category.equals("Tube bundle / components")?70:category.equals("Equipment manufacturing")?65:35;
    if(title.matches(".*(supply of spare|spare part|consumable|gasket only|seal only|repair kit).*"))base-=25;
    titleScores.put(title,base);
@@ -715,7 +708,7 @@ public class GemBrowserActivity extends Activity {
   JSONObject review=aiReviews.get(id);
   LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(dp(16),dp(10),dp(16),dp(12));
   TextView heading=dashText(title,21,uiText());heading.setTypeface(null,Typeface.BOLD);heading.setTextIsSelectable(true);content.addView(heading);
-  TextView identifier=dashText(id+"  •  "+workCategory(title),13,uiAccent());identifier.setTextIsSelectable(true);content.addView(identifier);
+  TextView identifier=dashText(id+"  •  "+EquipmentKeywords.workCategory(title),13,uiAccent());identifier.setTextIsSelectable(true);content.addView(identifier);
   String buyer=bid.optString("buyer",bid.optString("buyerName",""));
   if(!buyer.isEmpty())content.addView(dashText("Buyer: "+buyer,14,uiText()));
   content.addView(dashText("Closing date: "+bid.optString("deadlineText","Not provided"),14,uiText()));
@@ -871,7 +864,7 @@ public class GemBrowserActivity extends Activity {
      analyzingBids.contains(id)?"Analyzing technical documents":apiFailedReviews.contains(id)?"AI connection failed • Retry":
      failed?"Document unavailable • Manual review":"Waiting for AI review";
    if(bid==item && previous.equals(label))return;
-   bid=item;previous=label;title.setText(bid.optString("title"));meta.setText(id+"  •  "+workCategory(bid.optString("title")));
+   bid=item;previous=label;title.setText(bid.optString("title"));meta.setText(id+"  •  "+EquipmentKeywords.workCategory(bid.optString("title")));
    closing.setText("Closes "+bid.optString("deadlineText"));status.setText(label);
    status.setBackground(flatShape(failed?themeColor(0xffffeddb,0xff4c3223):dynamicTonal(),12));
   }

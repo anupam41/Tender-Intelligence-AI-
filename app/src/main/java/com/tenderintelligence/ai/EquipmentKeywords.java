@@ -31,7 +31,7 @@ public final class EquipmentKeywords {
    "Oil cooler","Sample cooler","SWAS cooler","Pressure vessel","Economizer","Air preheater","LP heater","HP heater"};
  private static final String[] OTHER_MATCHES = {"hydrojet","shell and tube","tubesheet","tube sheet","reboiler",
    "fin tube","finned tube","intercooler","aftercooler","vaporizer","expansion bellow","FRP cooling tower",
-   "air receiver","industrial blender","industrial reactor","heat recovery","steam coil","retubing","economiser"};
+   "air receiver","industrial cooler","storage tank","process tank","flue gas cooler","industrial blender","industrial reactor","heat recovery","steam coil","retubing","economiser"};
  private static final Pattern HOUSEHOLD = Pattern.compile("\\b(?:(?:room|water|space|fan|electric|hand|laboratory) heaters?|(?:drinking|domestic) water coolers?|hair drye?rs?|foot massagers?|gas stoves?|hot plates?|heat (?:shrink|guns?))\\b");
  private static final Map<String,Pattern> TERMS = new LinkedHashMap<>();
 
@@ -72,6 +72,18 @@ public final class EquipmentKeywords {
   String words=HOUSEHOLD.matcher(normalize(text)).replaceAll(" ");
   for (Pattern term : TERMS.values()) if (term.matcher(words).find()) return true;
   return false;
+ }
+
+ private static final Pattern GENERIC=Pattern.compile("cooler|dryer|heater|tank|vessel|water cooler|chiller|radiator|ejector");
+
+ static String workCategory(String title) {
+  String words=normalize(title);
+  if (words.matches(".*(retub|refurbish|overhaul|hydrojet|(?:cleaning|repair|maintenance) of heatexchanger).*"))
+   return "Refurbishment / service";
+  if (words.matches(".*(tube bundle|tubesheet|tube sheet).*")) return "Tube bundle / components";
+  for (String term : matchedTerms(title))
+   if (!GENERIC.matcher(term).matches()) return "Equipment manufacturing";
+  return "Other equipment / manual review";
  }
 
  public static String list() {
