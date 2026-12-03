@@ -282,7 +282,7 @@ public class GemBrowserActivity extends Activity {
   ScanStore.observers.add(scanObserver);refreshScan();renderDashboard();scheduleAutoReview();
  }
  @Override protected void onStop(){screenVisible=false;ScanStore.observers.remove(scanObserver);super.onStop();}
- @Override protected void onDestroy(){autoHandler.removeCallbacksAndMessages(null);if(browser!=null){browser.destroy();browser=null;}super.onDestroy();}
+ @Override protected void onDestroy(){autoHandler.removeCallbacksAndMessages(null);if(browser!=null){if(browser.getParent() instanceof ViewGroup)((ViewGroup)browser.getParent()).removeView(browser);browser.destroy();browser=null;}super.onDestroy();}
  private Date parsedDeadline(String value){
   return BidFields.closing(value);
  }

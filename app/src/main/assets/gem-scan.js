@@ -80,16 +80,21 @@
       fields.filter(el=>/search|text/i.test(el.type)).pop();
     if (!input) return 'waiting';
     const rect=input.getBoundingClientRect();
-    const buttons=findAll('button,input[type=submit],a,[role=button]').filter(el=>{
+    const form=input.closest('form');
+    const candidates=findAll('button,input[type=submit],a,[role=button]').filter(el=>shown(el) && enabled(el));
+    const controlName=el=>[el.innerText,el.value,el.title,el.getAttribute('aria-label'),el.id].filter(Boolean).join(' ').trim();
+    const explicit=candidates.find(el=>(!form || el.closest('form')===form) &&
+      /^(?:search|find)(?: bids?| tenders?)?$/i.test(controlName(el)));
+    const nearby=candidates.filter(el=>{
       const box=el.getBoundingClientRect();
-      return enabled(el) && box.width>18 && box.height>18 && box.left>=rect.right-12 && box.left<rect.right+145 && Math.abs(box.top-rect.top)<38;
-    });
-    buttons.sort((a,b)=>Math.abs(a.getBoundingClientRect().left-rect.right)-Math.abs(b.getBoundingClientRect().left-rect.right));
-    if (!buttons.length) return 'waiting';
+      return box.width>18 && box.height>18 && box.left>=rect.right-12 && box.left<rect.right+145 && Math.abs(box.top-rect.top)<38;
+    }).sort((a,b)=>Math.abs(a.getBoundingClientRect().left-rect.right)-Math.abs(b.getBoundingClientRect().left-rect.right));
+    const submit=explicit || nearby[0];
+    if (!submit) return 'waiting';
     begin(); term=keyword; page=1;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,term);
     for (const event of ['input','change']) input.dispatchEvent(new Event(event,{bubbles:true}));
-    input.blur(); buttons[0].click(); return 'ok';
+    input.blur(); submit.click(); return 'ok';
   }
   function read() {
     if (error) return {state:'failed',reason:error};

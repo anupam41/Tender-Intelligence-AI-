@@ -101,7 +101,10 @@ public final class GemScanService extends Service {
    store.status("complete",capped==0?"Scan complete":"Scan complete • "+capped+" categories reached the 25-page limit");
   }catch(Exception e){
    if(stopped)store.status("Stopped by user".equals(stopReason)?"stopped":"paused",stopReason==null?"Scan interrupted":stopReason);
-   else if(!destroyed)store.status("paused","Scan paused • "+(e.getMessage()==null?"GeM did not respond":e.getMessage()));
+   else if(!destroyed){
+    android.util.Log.w("TenderRadar","GeM scan paused",e);
+    store.status("paused","Scan paused • "+(e.getMessage()==null?"GeM did not respond":e.getMessage()));
+   }
   }finally{
    ui.post(()->{active=false;stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();});
   }

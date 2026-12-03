@@ -5,6 +5,11 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -73,11 +78,12 @@ public class ScanLifecycleTest {
   } finally {report.delete();}
  }
 
- private static final String PAGE="<meta name='viewport' content='width=device-width'><input id='searchBid' style='width:120px'>"
-   +"<button onclick='page=0;advance()'>Search</button><div id='card'></div>"
+ private static final String PAGE="<!doctype html><html><head><meta name='viewport' content='width=device-width'></head><body>"
+   +"<form onsubmit='counter=0;advance();return false'><input id='searchBid'><button type='submit'>Search</button></form>"
+   +"<div id='card' hidden><strong id='bid'></strong><div>Item: fixture pump</div><div>End Date: 20-12-2027 3:00 PM</div></div>"
    +"<button aria-label='Next page' onclick='advance()'>Next</button>"
-   +"<script>let page=0;function advance(){page++;document.getElementById('card').innerText="
-   +"'GEM/2026/B/'+(8000+page)+'\\nItem: fixture pump\\nEnd Date: 20-12-2027 3:00 PM';}</script>";
+   +"<script>let counter=0;function advance(){document.getElementById('card').hidden=false;"
+   +"document.getElementById('bid').textContent='GEM/2026/B/'+(8000+(++counter));}</script></body></html>";
 
  @Test public void sameSessionAdvancesInBackgroundAndStopSurvivesRelaunch() throws Exception {
   store.start("lifecycle",EquipmentKeywords.queries()[0]);
@@ -109,7 +115,15 @@ public class ScanLifecycleTest {
 
  private static void installListing(String page){
   GemScanService.webViewFactory=context->new WebView(context){
-   @Override public void loadUrl(String url){loadDataWithBaseURL(url,page,"text/html","UTF-8",null);}
+   @Override public void setWebViewClient(WebViewClient scanner){
+    super.setWebViewClient(new WebViewClient(){
+     @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+      byte[] data=request.isForMainFrame()?page.getBytes(StandardCharsets.UTF_8):new byte[0];
+      return new WebResourceResponse("text/html","UTF-8",new ByteArrayInputStream(data));
+     }
+     @Override public void onPageFinished(WebView view,String url){scanner.onPageFinished(view,url);}
+    });
+   }
   };
  }
 
@@ -131,12 +145,17 @@ public class ScanLifecycleTest {
   }
  }
 
- private static void await(String event,BooleanSupplier condition){
+ private void await(String event,BooleanSupplier condition){
   await(event,condition,30000);
  }
- private static void await(String event,BooleanSupplier condition,long timeout){
+ private void await(String event,BooleanSupplier condition,long timeout){
   long end=SystemClock.elapsedRealtime()+timeout;
-  while(!condition.getAsBoolean() && SystemClock.elapsedRealtime()<end)SystemClock.sleep(100);
-  assertTrue(event,condition.getAsBoolean());
+  while(!condition.getAsBoolean() && SystemClock.elapsedRealtime()<end){
+   ScanStore.State progress=store.state();
+   if("paused".equals(progress.status))fail(event+" interrupted: "+progress.message);
+   SystemClock.sleep(100);
+  }
+  ScanStore.State progress=store.state();
+  assertTrue(event+" ["+progress.status+", page "+progress.page+", "+progress.message+"]",condition.getAsBoolean());
  }
 }
