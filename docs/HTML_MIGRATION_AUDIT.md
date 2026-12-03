@@ -1,6 +1,6 @@
 # Migration notes: uploaded HTML tender radar
 
-The original HTML is the behavioral reference, not a trusted scanner implementation.
+These notes describe the original HTML prototype and its migration proposal. Current Android behavior is documented in the [Tender Radar README](../README.md).
 
 ## Existing search behavior
 - Eight query batches targeting coolers, exchangers, condensers, bundles, heaters, and vessels.
