@@ -7,7 +7,7 @@ import java.util.*;
 
 final class BidFields {
  private static final DateTimeFormatter CLOSING=new DateTimeFormatterBuilder().parseCaseInsensitive()
-    .appendPattern("dd-MM-uuuu h:mm a").toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT);
+    .appendPattern("dd-MM-uuuu h:mm").optionalStart().appendLiteral(' ').optionalEnd().appendPattern("a").toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT);
  static Date closing(String value){
   try{return Date.from(LocalDateTime.parse(value.trim(),CLOSING).atZone(ZoneId.of("Asia/Kolkata")).toInstant());}
   catch(DateTimeException e){return null;}

@@ -726,7 +726,7 @@ public class GemBrowserActivity extends Activity {
    run.setEnabled(!analyzingBids.contains(id));
    run.setOnClickListener(v->{failedAutoReviews.remove(id);apiFailedReviews.remove(id);aiConnectionPaused=false;analyzeInline(bid);});
   }else{
-   content.addView(dashText(review.optString("verdict","Needs review")+"  •  "+review.optInt("score",0)+"/100 (indicative)",16,uiAccent()));
+   content.addView(dashText(review.optString("verdict","Needs review")+"  •  "+review.optInt("score",0)+"/100 (verdict-based score)",16,uiAccent()));
    content.addView(dashText("Priority: "+review.optString("priority","Needs review"),14,uiText()));
    content.addView(dashText("Evidence: "+review.optString("source","Source not recorded"),13,uiMuted()));
    if(review.has("submittedExcerpt")){
@@ -1118,7 +1118,10 @@ public class GemBrowserActivity extends Activity {
  private long lastBackPressMs=0L;
  @Override public void onBackPressed(){
   // A WebView's internal GeM page history must not intercept exit from the dashboard.
-  if(!showingDashboard&&browser!=null&&browser.canGoBack()){browser.goBack();return;}
+  if(!showingDashboard&&browser!=null){
+   if(browser.canGoBack())browser.goBack();else toggleDashboard();
+   return;
+  }
   long now=android.os.SystemClock.elapsedRealtime();
   if(now-lastBackPressMs<2000L){super.onBackPressed();return;}
   lastBackPressMs=now;

@@ -45,6 +45,9 @@ public class ScanLifecycleTest {
   assertEquals("HP heater",changed.changes.get(0).getString("title"));
   assertNull(BidFields.closing(changed.changes.get(0).getString("deadlineText")));
   assertEquals(java.time.Instant.parse("2027-12-20T09:30:00Z"),BidFields.closing("20-12-2027 3:00 PM").toInstant());
+  assertEquals(BidFields.closing("20-12-2027 3:00 PM"),BidFields.closing("20-12-2027 3:00PM"));
+  JSONObject invalid=TenderDetails.enrich(new JSONObject().put("deadline","2030-02-30").put("snippet","End date: 15-05-2030"));
+  assertEquals("UNKNOWN",invalid.getString("deadlineStatus"));
   try {
    store.commitPage(session,new JSONArray().put(new JSONObject().put("bidId","rollback")).put(new JSONObject()),"",0,0,"");
    fail("Invalid page should roll back");
