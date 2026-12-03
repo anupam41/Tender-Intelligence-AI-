@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ListView;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebResourceRequest;
@@ -60,6 +63,48 @@ public class ScanLifecycleTest {
    assertEquals("Tank",store.state().term);
    assertTrue(store.snapshot(session,changed.revision).changes.isEmpty());
   }
+ }
+
+ @Test public void duplicatePagePreservesVisiblePositionWith500MatchingBids() throws Exception {
+  String session="scroll-regression";
+  store.start(session,"Heater");
+  JSONArray page=new JSONArray();
+  for(int i=0;i<500;i++)page.put(new JSONObject().put("bidId","GEM/2027/B/"+(10000+i))
+    .put("title","HP heater "+i).put("deadlineText","20-12-2099 3:00 PM"));
+  store.commitPage(session,page,"",0,0,"Complete");
+  try(ActivityScenario<GemBrowserActivity> screen=ActivityScenario.launch(GemBrowserActivity.class)){
+   await("dashboard populated",()->{
+    boolean[] ready={false};
+    screen.onActivity(a->{ListView list=tenderList(a.getWindow().getDecorView());ready[0]=list!=null && list.getCount()==501;});
+    return ready[0];
+   });
+   screen.onActivity(a->tenderList(a.getWindow().getDecorView()).setSelectionFromTop(251,0));
+   await("scrolled to middle",()->{
+    boolean[] ready={false};
+    screen.onActivity(a->ready[0]=tenderList(a.getWindow().getDecorView()).getFirstVisiblePosition()==251);
+    return ready[0];
+   });
+   long revision=store.snapshot("",0).revision;
+   store.commitPage(session,page,"",0,0,"Replay");
+   assertTrue(store.snapshot(session,revision).changes.isEmpty());
+   androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+   screen.onActivity(a->{
+    ListView list=tenderList(a.getWindow().getDecorView());
+    assertEquals(251,list.getFirstVisiblePosition());
+    assertTrue("only visible cards are attached",list.getChildCount()>0 && list.getChildCount()<30);
+    assertTrue(list.getAdapter().hasStableIds());
+   });
+  }
+ }
+ private static ListView tenderList(View view){
+  if(view instanceof ListView)return (ListView)view;
+  if(view instanceof ViewGroup){
+   ViewGroup group=(ViewGroup)view;
+   for(int i=0;i<group.getChildCount();i++){
+    ListView list=tenderList(group.getChildAt(i));if(list!=null)return list;
+   }
+  }
+  return null;
  }
 
  @Test public void reportContainsActualDocumentStageAndEvidence() throws Exception {
